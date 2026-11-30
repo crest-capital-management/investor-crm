@@ -3,7 +3,12 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import { checkLoginCode, EMAIL_CODE_AMR, emailCodeLoginDisabled } from "@/lib/login-codes";
 import { checkLoginPassword } from "@/lib/login-password";
-import { clientIpFromForwardedFor, isLoginBlocked, recordLoginFailure } from "@/lib/login-rate-limit";
+import {
+  clearLoginFailures,
+  clientIpFromForwardedFor,
+  isLoginBlocked,
+  recordLoginFailure,
+} from "@/lib/login-rate-limit";
 
 /** Sessions last a week, then the owner signs in again. */
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
@@ -63,11 +68,16 @@ export const authOptions: NextAuthOptions = {
             if (account) recordLoginFailure(account.email, ip);
             throw new Error(result.error);
           }
+          // Password and code both right: a complete sign-in, so earlier wrong
+          // passwords and codes from this address are forgotten.
+          if (account) clearLoginFailures(account.email, ip);
           user = account;
           amr = EMAIL_CODE_AMR;
         } else if (emailCodeLoginDisabled()) {
           // Emergency switch on: the password alone.
-          const checked = await checkLoginPassword(credentials?.email ?? "", credentials?.password ?? "", ip);
+          const checked = await checkLoginPassword(credentials?.email ?? "", credentials?.password ?? "", ip, {
+            clearOnSuccess: true,
+          });
           if ("error" in checked) throw new Error(checked.error);
           user = checked.user;
           amr = "password";

@@ -19,7 +19,11 @@ export type StartLoginResult =
  */
 export async function startLogin(email: string, password: string): Promise<StartLoginResult> {
   const ip = clientIpFromForwardedFor((await headers()).get("x-forwarded-for"));
-  const checked = await checkLoginPassword(String(email ?? ""), String(password ?? ""), ip);
+  // Failures are not cleared here: this is only half of signing in. Step 2
+  // clears them after the right code (lib/auth-options.ts).
+  const checked = await checkLoginPassword(String(email ?? ""), String(password ?? ""), ip, {
+    clearOnSuccess: false,
+  });
   if ("error" in checked) return { error: checked.error };
 
   if (emailCodeLoginDisabled()) return { step: "password-only" };

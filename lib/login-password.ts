@@ -12,11 +12,17 @@ export type LoginUser = { id: string; email: string; name: string | null; passwo
  * Step 1 of signing in: checks email + password, with the lockout (5 wrong in
  * 15 minutes per address). Returns the account, or an error to show. The same
  * message for an unknown email and a wrong password.
+ *
+ * clearOnSuccess: forget earlier failures when the password is right. Only for
+ * a complete sign-in (the password-only emergency mode). With the code step on,
+ * the failures are cleared after the right code instead (lib/auth-options.ts),
+ * so a right password cannot wipe out wrong-code attempts.
  */
 export async function checkLoginPassword(
   emailInput: string,
   password: string,
   ip: string | null,
+  { clearOnSuccess }: { clearOnSuccess: boolean },
 ): Promise<{ user: LoginUser } | { error: string }> {
   const email = emailInput.trim().toLowerCase();
   if (!email || !password) return { error: "Invalid email or password." };
@@ -31,6 +37,6 @@ export async function checkLoginPassword(
     recordLoginFailure(email, ip);
     return { error: "Invalid email or password." };
   }
-  clearLoginFailures(email, ip);
+  if (clearOnSuccess) clearLoginFailures(email, ip);
   return { user: { id: user.id, email: user.email, name: user.name, password_updated_at: user.password_updated_at } };
 }
