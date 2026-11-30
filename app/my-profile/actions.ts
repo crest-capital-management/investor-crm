@@ -1,6 +1,7 @@
 "use server";
 
 import bcrypt from "bcryptjs";
+import { logActivity } from "@/lib/activity";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { confirmPassword } from "@/lib/reauth";
@@ -34,15 +35,19 @@ export async function changeOwnPassword(
   if (newPassword !== repeatPassword) return { error: "The two new passwords are not the same." };
   if (newPassword === currentPassword) return { error: "The new password must be different from the current one." };
 
-  const problem = await confirmPassword(userId, currentPassword);
+  const problem = await confirmPassword(userId, currentPassword, "password_change");
   if (problem) return { error: problem === "That password is not right." ? "Your current password is not right." : problem };
 
   try {
     const hash = await bcrypt.hash(newPassword, 12);
-    await db.execute("update public.crm_users set password_hash = $2, password_updated_at = now() where id = $1", [
-      userId,
-      hash,
-    ]);
+    // The log entry is part of the change: no password change without its record.
+    await db.tx(async (tx) => {
+      await tx.execute("update public.crm_users set password_hash = $2, password_updated_at = now() where id = $1", [
+        userId,
+        hash,
+      ]);
+      await logActivity(userId, { action: "auth.password_changed", entityType: "user", entityId: userId }, tx);
+    });
   } catch (err) {
     console.error("[password] could not change the password:", err instanceof Error ? err.message : err);
     return { error: "The password could not be changed. Please try again." };

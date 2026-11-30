@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 
 import { db } from "@/lib/db";
 import { sortByName } from "@/lib/pii";
+import { logActivitySafe } from "@/lib/activity";
 import { getOwnerSessionId } from "@/lib/auth";
 import { csvCell } from "@/lib/csv";
 import { CONTACT_GROUPS_COLUMN } from "@/lib/contact-queries";
@@ -99,13 +100,19 @@ async function buildXlsx(contacts: ContactExportRow[]): Promise<Buffer> {
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 
-async function respond(ids: string[] | null, format: "csv" | "xlsx", label: string) {
+async function respond(userId: string, ids: string[] | null, format: "csv" | "xlsx", label: string) {
   let contacts: ContactExportRow[];
   try {
     contacts = await loadContacts(ids);
   } catch {
     return NextResponse.json({ error: "Contacts could not be exported." }, { status: 500 });
   }
+
+  await logActivitySafe(userId, {
+    action: "export.contacts",
+    entityType: "contact",
+    details: { count: contacts.length, format, scope: ids ? label.replace(/-$/, "") || "list" : "all" },
+  });
 
   const today = new Date().toISOString().slice(0, 10);
   const body = format === "xlsx" ? await buildXlsx(contacts) : buildCsv(contacts);
@@ -125,8 +132,9 @@ async function respond(ids: string[] | null, format: "csv" | "xlsx", label: stri
 
 /** All contacts as a CSV (the My Profile download link). */
 export async function GET() {
-  if (!(await getOwnerSessionId())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  return respond(null, "csv", "");
+  const userId = await getOwnerSessionId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  return respond(userId, null, "csv", "");
 }
 
 /**
@@ -135,7 +143,8 @@ export async function GET() {
  * "ids" it exports every active contact.
  */
 export async function POST(request: Request) {
-  if (!(await getOwnerSessionId())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const userId = await getOwnerSessionId();
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   let body: { ids?: unknown; format?: unknown; label?: unknown };
   try {
@@ -155,5 +164,5 @@ export async function POST(request: Request) {
     if (ids.length > MAX_IDS) return NextResponse.json({ error: "Too many contacts selected." }, { status: 400 });
   }
   const label = body.label === "selected" ? "selected-" : body.label === "filtered" ? "filtered-" : "";
-  return respond(ids, format, label);
+  return respond(userId, ids, format, label);
 }

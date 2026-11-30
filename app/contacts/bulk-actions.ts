@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { logActivitySafe } from "@/lib/activity";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
@@ -26,7 +27,7 @@ export async function bulkChangeTags(
   mode: BulkTagMode,
   tag: string,
 ): Promise<{ success: true; updated: number } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(ids)) return { error: INVALID_ID_ERROR };
 
@@ -70,6 +71,12 @@ export async function bulkChangeTags(
       });
     } catch (error) {
       console.error("[bulkChangeTags] failed:", error instanceof Error ? error.message : error);
+      await logActivitySafe(userId, {
+        action: "contact.bulk_tags",
+        outcome: "failed",
+        entityType: "contact",
+        details: { mode, tag: normalizedTag, selected: contactIds.length, updated },
+      });
       return {
         error: updated > 0
           ? `Stopped part-way: ${updated} contacts were changed before an error. Please try again for the rest.`
@@ -78,6 +85,11 @@ export async function bulkChangeTags(
     }
   }
 
+  await logActivitySafe(userId, {
+    action: "contact.bulk_tags",
+    entityType: "contact",
+    details: { mode, tag: normalizedTag, selected: contactIds.length, updated },
+  });
   revalidatePath("/contacts");
   revalidatePath("/investors");
   return { success: true, updated };
@@ -302,7 +314,7 @@ export async function applyContactUpdate(
   rows: ContactUpdateRow[],
   tagMode: TagUpdateMode,
 ): Promise<{ success: true; updated: number; preview: ContactUpdatePreview } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (!Array.isArray(rows) || rows.length === 0) return { error: "The file has no rows." };
   if (rows.length > 20000) return { error: "That file is too large. Please split it into smaller files." };
@@ -348,6 +360,12 @@ export async function applyContactUpdate(
       );
     } catch (error) {
       console.error("[applyContactUpdate] failed:", error instanceof Error ? error.message : error);
+      await logActivitySafe(userId, {
+        action: "contact.bulk_update",
+        outcome: "failed",
+        entityType: "contact",
+        details: { rows: rows.length, planned: plan.items.length, updated, tagMode },
+      });
       return {
         error: updated > 0
           ? `Stopped part-way: ${updated} contacts were updated before an error. Upload the file again; contacts already updated will show as unchanged.`
@@ -356,6 +374,11 @@ export async function applyContactUpdate(
     }
   }
 
+  await logActivitySafe(userId, {
+    action: "contact.bulk_update",
+    entityType: "contact",
+    details: { rows: rows.length, planned: plan.items.length, updated, tagMode },
+  });
   revalidatePath("/contacts");
   revalidatePath("/investors");
   return { success: true, updated, preview: plan.preview };

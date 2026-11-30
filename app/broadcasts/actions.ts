@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivitySafe } from "@/lib/activity";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
@@ -269,7 +270,7 @@ export async function createBroadcastDraft(data: CreateBroadcastDraftInput) {
 export async function createScheduledBroadcast(
   data: CreateScheduledBroadcastInput
 ) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -318,10 +319,12 @@ export async function createScheduledBroadcast(
   const header = await resolveHeaderMedia(templateId, data.header_media_path);
   if (header.error) return { error: header.error };
 
+  let scheduled: { id: string };
   try {
-    await db.execute(
+    scheduled = await db.one<{ id: string }>(
       `insert into broadcasts (message_text, target_type, target_ids, status, scheduled_for, template_id, variable_mappings, media_url)
-       values ($1, $2, $3::text[], 'scheduled', $4, $5, $6::jsonb, $7)`,
+       values ($1, $2, $3::text[], 'scheduled', $4, $5, $6::jsonb, $7)
+       returning id`,
       [
         encryptField(messageText),
         data.target_type,
@@ -336,6 +339,12 @@ export async function createScheduledBroadcast(
     console.error("Failed to create scheduled broadcast.", error instanceof Error ? error.message : error);
     return { error: "Failed to create scheduled broadcast." };
   }
+  await logActivitySafe(userId, {
+    action: "broadcast.schedule",
+    entityType: "broadcast",
+    entityId: scheduled.id,
+    details: { targetType: data.target_type, targets: normalizedTargetIds.length, scheduledFor: scheduledDate.toISOString() },
+  });
 
   revalidatePath("/broadcasts");
   return { success: true };
@@ -492,7 +501,7 @@ export async function updateBroadcast(id: string, data: UpdateBroadcastInput) {
 }
 
 export async function deleteBroadcast(id: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -509,22 +518,24 @@ export async function deleteBroadcast(id: string) {
     return { error: "This broadcast is still sending. Wait until it finishes before deleting it." };
   }
 
+  let changed: number;
   try {
-    await db.execute(
-      "update broadcasts set deleted_at = $2 where id = $1 and status <> 'sending'",
+    changed = await db.execute(
+      "update broadcasts set deleted_at = $2 where id = $1 and status <> 'sending' and deleted_at is null",
       [id, new Date().toISOString()],
     );
   } catch (error) {
     console.error("Failed to delete broadcast.", error instanceof Error ? error.message : error);
     return { error: "Failed to delete broadcast." };
   }
+  if (changed > 0) await logActivitySafe(userId, { action: "broadcast.delete", entityType: "broadcast", entityId: id });
 
   revalidatePath("/broadcasts");
   return { success: true };
 }
 
 export async function deleteBroadcasts(ids: string[]) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -549,6 +560,11 @@ export async function deleteBroadcasts(ids: string[]) {
   if (deleted === 0) {
     return { error: "Broadcasts that are still sending can't be deleted. Try again once they finish." };
   }
+  await logActivitySafe(userId, {
+    action: "broadcast.delete",
+    entityType: "broadcast",
+    details: { count: deleted, ids: broadcastIds },
+  });
 
   revalidatePath("/broadcasts");
   return { success: true, deleted };
@@ -579,11 +595,25 @@ export async function retryFailedBroadcast(broadcastId: string): Promise<SendBro
 export async function sendBroadcastNow(
   broadcastId: string
 ): Promise<SendBroadcastResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) {
     return { error: "Unauthorized" };
   }
   if (hasInvalidId(broadcastId)) return { error: INVALID_ID_ERROR };
 
-  return sendBroadcastBatch(broadcastId);
+  // The page calls this once per batch; only the call that starts the broadcast is logged.
+  const before = await db
+    .maybeOne<{ status: string }>("select status from broadcasts where id = $1", [broadcastId])
+    .catch(() => null);
+  const result = await sendBroadcastBatch(broadcastId);
+  if (before?.status === "draft") {
+    await logActivitySafe(userId, {
+      action: "broadcast.send",
+      outcome: result.error ? "failed" : "success",
+      entityType: "broadcast",
+      entityId: broadcastId,
+      details: result.success ? { recipients: result.total } : { error: result.error },
+    });
+  }
+  return result;
 }

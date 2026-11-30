@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { logActivitySafe, type RequestInfo } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from "@/lib/login-rate-limit";
 
@@ -21,12 +22,22 @@ export type LoginUser = { id: string; email: string; name: string | null; passwo
 export async function checkLoginPassword(
   emailInput: string,
   password: string,
-  ip: string | null,
+  request: RequestInfo,
   { clearOnSuccess }: { clearOnSuccess: boolean },
 ): Promise<{ user: LoginUser } | { error: string }> {
+  const ip = request.ip;
   const email = emailInput.trim().toLowerCase();
   if (!email || !password) return { error: "Invalid email or password." };
-  if (isLoginBlocked(email, ip)) return { error: "Too many attempts. Please wait 15 minutes and try again." };
+  if (isLoginBlocked(email, ip)) {
+    await logActivitySafe(null, {
+      action: "auth.login_failed",
+      outcome: "denied",
+      entityType: "user",
+      details: { reason: "locked", email },
+      request,
+    });
+    return { error: "Too many attempts. Please wait 15 minutes and try again." };
+  }
 
   const user = await db.maybeOne<LoginUser & { password_hash: string }>(
     "select id, email, name, password_hash, password_updated_at from public.crm_users where email = $1",
@@ -35,6 +46,14 @@ export async function checkLoginPassword(
   const ok = await bcrypt.compare(password, user?.password_hash ?? DUMMY_HASH);
   if (!user || !ok) {
     recordLoginFailure(email, ip);
+    await logActivitySafe(null, {
+      action: "auth.login_failed",
+      outcome: "failed",
+      entityType: "user",
+      entityId: user?.id ?? null,
+      details: { reason: user ? "wrong_password" : "unknown_email", email },
+      request,
+    });
     return { error: "Invalid email or password." };
   }
   if (clearOnSuccess) clearLoginFailures(email, ip);

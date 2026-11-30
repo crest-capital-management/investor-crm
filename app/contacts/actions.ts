@@ -1,5 +1,6 @@
 "use server";
 
+import { logActivity, logActivitySafe } from "@/lib/activity";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
@@ -958,12 +959,21 @@ export async function addContactToGroups(contactId: string, groupIds: string[]) 
 }
 
 export async function deleteContact(id: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
   try {
-    await db.execute("update public.contacts set deleted_at = $2 where id = $1", [id, new Date().toISOString()]);
+    // The log entry is part of the delete: if it can't be written, nothing is deleted.
+    await db.tx(async (tx) => {
+      const changed = await tx.execute("update public.contacts set deleted_at = $2 where id = $1 and deleted_at is null", [
+        id,
+        new Date().toISOString(),
+      ]);
+      if (changed > 0) {
+        await logActivity(userId, { action: "contact.delete", entityType: "contact", entityId: id, contactId: id }, tx);
+      }
+    });
   } catch {
     return { error: "The contact could not be deleted." };
   }
@@ -973,7 +983,7 @@ export async function deleteContact(id: string) {
 }
 
 export async function deleteContacts(ids: string[]) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(ids)) return { error: INVALID_ID_ERROR };
 
@@ -988,10 +998,23 @@ export async function deleteContacts(ids: string[]) {
   // group memberships stay in the database. There is no restore action yet.
   const deletedAt = new Date().toISOString();
   try {
-    await db.execute("update public.contacts set deleted_at = $2 where id = any($1::uuid[]) and deleted_at is null", [
-      contactIds,
-      deletedAt,
-    ]);
+    await db.tx(async (tx) => {
+      const deleted = await tx.query<{ id: string }>(
+        "update public.contacts set deleted_at = $2 where id = any($1::uuid[]) and deleted_at is null returning id",
+        [contactIds, deletedAt],
+      );
+      if (deleted.length > 0) {
+        await logActivity(
+          userId,
+          {
+            action: "contact.delete",
+            entityType: "contact",
+            details: { count: deleted.length, ids: deleted.map((row) => row.id) },
+          },
+          tx,
+        );
+      }
+    });
   } catch {
     return { error: "The selected contacts could not be deleted." };
   }
@@ -1061,7 +1084,7 @@ export type ImportContactsResult =
 const IMPORT_INSERT_BATCH_SIZE = 300;
 
 export async function importContacts(rowsRaw: string, sectionId?: string | null): Promise<ImportContactsResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
 
   let rows: ImportContactRow[];
@@ -1188,11 +1211,31 @@ export async function importContacts(rowsRaw: string, sectionId?: string | null)
       await assignNewContactsToSection(insertedRows.map((row) => row.id), sectionId);
       await linkUnmatchedMessages(insertedRows);
     } else {
+      await logActivitySafe(userId, {
+        action: "contact.import",
+        outcome: "failed",
+        entityType: "contact",
+        details: { imported: i, planned: rowsToInsert.length, sectionId: sectionId ?? null },
+      });
       revalidatePath("/contacts");
       return {
         error: `Import stopped after ${i} of ${rowsToInsert.length} new contacts. The ${i} contacts already inserted were saved — try again to import the rest.`,
       };
     }
+  }
+
+  if (rowsToInsert.length > 0) {
+    await logActivitySafe(userId, {
+      action: "contact.import",
+      entityType: "contact",
+      details: {
+        imported: rowsToInsert.length,
+        alreadyInCrm: existing,
+        duplicatesInFile: duplicateRows.length - existing,
+        rejected,
+        sectionId: sectionId ?? null,
+      },
+    });
   }
 
   revalidatePath("/contacts");

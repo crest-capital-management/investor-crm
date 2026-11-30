@@ -9,6 +9,7 @@ import readline from "node:readline";
 import bcrypt from "bcryptjs";
 import { encryptField, setKeyring } from "../lib/encryption.ts";
 import { KEY_SETTING, loadKeyring, verifyKeyFingerprints } from "../lib/keys.ts";
+import { withScriptActivity } from "./lib/script-activity.mjs";
 import { connect, loadEnv, run } from "./lib/script-env.mjs";
 
 // One reader for every question, so answers that arrive together (pasted or
@@ -53,16 +54,20 @@ run(async () => {
     }
     const hash = await bcrypt.hash(password, 12);
 
-    const existing = (await client.query("select id from public.crm_users where email = $1", [email])).rows[0];
-    if (existing) {
-      await client.query(
-        `update public.crm_users
-            set name = coalesce($2, name), password_hash = $3, password_updated_at = now()
-          where id = $1`,
-        [existing.id, encryptField(name), hash],
-      );
-      console.log(`Password changed for ${email}.`);
-    } else {
+    // The change and its activity-log entry are saved together.
+    let message = "";
+    await withScriptActivity(client, "set-password.mjs", async () => {
+      const existing = (await client.query("select id from public.crm_users where email = $1", [email])).rows[0];
+      if (existing) {
+        await client.query(
+          `update public.crm_users
+              set name = coalesce($2, name), password_hash = $3, password_updated_at = now()
+            where id = $1`,
+          [existing.id, encryptField(name), hash],
+        );
+        message = `Password changed for ${email}.`;
+        return { action: "user.password_reset", userId: existing.id };
+      }
       // The very first login takes the owner's id (if set and unused); every other one gets a new id.
       const ownerTaken = ownerId
         ? (await client.query("select 1 from public.crm_users where id = $1", [ownerId])).rowCount > 0
@@ -74,8 +79,10 @@ run(async () => {
         encryptField(name),
         hash,
       ]);
-      console.log(`Login created for ${email}. It can sign in now.`);
-    }
+      message = `Login created for ${email}. It can sign in now.`;
+      return { action: "user.create", userId: id };
+    });
+    console.log(message);
   } finally {
     rl.close();
     await client.end();

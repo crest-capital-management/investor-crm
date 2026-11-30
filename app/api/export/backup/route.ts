@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildCrmBackup, encodeBackupFile } from "@/lib/backup";
+import { logActivitySafe } from "@/lib/activity";
 import { getOwnerSessionId } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,8 @@ export const dynamic = "force-dynamic";
  * outside the CRM: node azure/decrypt-backup.mjs <file>.
  */
 export async function GET() {
-  if (!(await getOwnerSessionId())) {
+  const userId = await getOwnerSessionId();
+  if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -22,6 +24,12 @@ export async function GET() {
     const message = err instanceof Error ? err.message : "Unknown error";
     return NextResponse.json({ error: `Backup failed: ${message}` }, { status: 500 });
   }
+
+  await logActivitySafe(userId, {
+    action: "backup.download",
+    entityType: "backup",
+    details: { kind: "fresh full backup", bytes: file.length },
+  });
 
   const today = new Date().toISOString().slice(0, 10);
   return new Response(new Uint8Array(file), {

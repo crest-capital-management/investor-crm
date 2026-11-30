@@ -240,6 +240,19 @@ export default async function MyProfilePage() {
 
           <div className="mt-4 pt-4 border-t flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
+              Sign-ins, backups, exports and other changes
+            </p>
+            <Link
+              href="/security-log"
+              className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-foreground underline underline-offset-2 hover:text-muted-foreground"
+            >
+              Security log
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
+
+          <div className="mt-4 pt-4 border-t flex items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">
               Change your password (signs you out everywhere)
             </p>
             <ChangePassword />

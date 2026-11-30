@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivitySafe } from "@/lib/activity";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
@@ -9,7 +10,7 @@ import type { AppSettings } from "@/lib/settings";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function saveAppSettings(settings: AppSettings) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
 
   const reminderEmailTo = settings.reminderEmailTo?.trim() || null;
@@ -50,6 +51,19 @@ export async function saveAppSettings(settings: AppSettings) {
     };
   }
 
+  await logActivitySafe(userId, {
+    action: "settings.update",
+    entityType: "settings",
+    details: {
+      reminderEmailEnabled: Boolean(settings.reminderEmailEnabled),
+      reminderEmailTo,
+      reminderIncludeFollowUps: Boolean(settings.reminderIncludeFollowUps),
+      reminderIncludeUnread: Boolean(settings.reminderIncludeUnread),
+      notifyMessages: Boolean(settings.notifyMessages),
+      notifyFollowUps: Boolean(settings.notifyFollowUps),
+      notifyBroadcasts: Boolean(settings.notifyBroadcasts),
+    },
+  });
   revalidatePath("/my-profile");
   return { success: true as const };
 }
