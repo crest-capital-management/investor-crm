@@ -46,7 +46,11 @@ export function maskEmail(email: string): string {
 }
 
 function codeEmailHtml(code: string): string {
-  return `<div style="font-family:Arial,sans-serif;font-size:15px;color:#111">
+  // Hidden preview line: mail apps show it next to the subject instead of the body's first words (the code).
+  const preview = "Open this email to see your sign-in code.";
+  const pad = "&#847;&zwnj;&nbsp;".repeat(40);
+  return `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">${preview}${pad}</div>
+<div style="font-family:Arial,sans-serif;font-size:15px;color:#111">
   <p>Your CREST CRM sign-in code is:</p>
   <p style="font-size:28px;font-weight:bold;letter-spacing:6px;margin:16px 0">${code}</p>
   <p>It works once and expires in 10 minutes.</p>
@@ -93,7 +97,8 @@ export async function createAndSendLoginCode(user: { id: string; email: string }
   }
 
   try {
-    await sendEmail({ to: user.email, subject: `CREST CRM sign-in code: ${code}`, html: codeEmailHtml(code) });
+    // The subject and preview text show on lock screens, so the code stays out of both.
+    await sendEmail({ to: user.email, subject: "Your CREST CRM verification code", html: codeEmailHtml(code) });
   } catch (err) {
     console.error("[login code] could not email the code:", err instanceof Error ? err.message : err);
     await db.execute("delete from public.login_codes where token_hash = $1", [tokenHash]).catch(() => undefined);
