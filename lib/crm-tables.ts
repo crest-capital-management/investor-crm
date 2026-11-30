@@ -28,3 +28,13 @@ export const CRM_TABLES: ReadonlyArray<{
   { table: "portfolio_updates", label: "Portfolio updates", orderBy: ["id"] },
   { table: "app_settings", label: "Settings", orderBy: ["id"], optional: true },
 ];
+
+/**
+ * Tables that backups save but restores never replace. The activity log must
+ * survive a restore (it records the restore itself, and what happened before),
+ * so it is kept as it is; the copy in the backup is there for investigations.
+ */
+export const BACKUP_ONLY_TABLES: ReadonlyArray<{ table: string; orderBy: string[]; optional: true }> = [
+  // azure/migrations/007_activity_log.sql
+  { table: "activity_log", orderBy: ["id"], optional: true },
+];

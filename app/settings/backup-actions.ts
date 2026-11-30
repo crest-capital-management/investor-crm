@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivitySafe } from "@/lib/activity";
 import { requireActionAuth } from "@/lib/auth";
 import { confirmPassword } from "@/lib/reauth";
 import { STORED_BACKUP_NAME, UPLOADED_BACKUP_NAME, saveDailyBackup, saveSafetyBackup } from "@/lib/backup";
@@ -55,14 +56,16 @@ export async function listStoredBackups(): Promise<{ backups?: StoredBackup[]; e
 
 /** A download link for one backup, valid for one minute. */
 export async function getBackupDownloadUrl(name: string): Promise<{ url?: string; error?: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (!STORED_BACKUP_NAME.test(name)) {
     return { error: "Unknown backup." };
   }
 
   try {
-    return { url: await createBackupDownloadUrl(name, 60) };
+    const url = await createBackupDownloadUrl(name, 60);
+    await logActivitySafe(userId, { action: "backup.download", entityType: "backup", entityId: name });
+    return { url };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Could not create the download link." };
   }
@@ -70,12 +73,24 @@ export async function getBackupDownloadUrl(name: string): Promise<{ url?: string
 
 /** Takes a backup now (same as the nightly one). */
 export async function backUpNow(): Promise<{ success?: boolean; error?: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   try {
-    await saveDailyBackup();
+    const saved = await saveDailyBackup();
+    await logActivitySafe(userId, {
+      action: "backup.create",
+      entityType: "backup",
+      entityId: saved.path,
+      details: { trigger: "manual", bytes: saved.bytes },
+    });
     return { success: true };
   } catch (err) {
+    await logActivitySafe(userId, {
+      action: "backup.create",
+      outcome: "failed",
+      entityType: "backup",
+      details: { trigger: "manual" },
+    });
     return { error: err instanceof Error ? err.message : "Backup failed." };
   }
 }
@@ -145,7 +160,7 @@ export async function restoreFromBackup(
   if (!isRestorableName(name)) return { error: "Unknown backup." };
   if (confirmation.trim() !== "RESTORE") return { error: 'Type RESTORE to confirm.' };
   // The password again: an open session alone isn't enough to replace all data.
-  const passwordProblem = await confirmPassword(userId, password);
+  const passwordProblem = await confirmPassword(userId, password, "restore");
   if (passwordProblem) return { error: passwordProblem };
 
   let backup;
@@ -170,11 +185,24 @@ export async function restoreFromBackup(
   try {
     counts = await replaceAllData(backup);
   } catch (err) {
+    await logActivitySafe(userId, {
+      action: "backup.restore",
+      outcome: "failed",
+      entityType: "backup",
+      entityId: name,
+      details: { safetyBackup },
+    });
     return {
       error: `The backup could not be restored, and nothing was changed. ${err instanceof Error ? err.message : ""}`.trim(),
     };
   }
 
+  await logActivitySafe(userId, {
+    action: "backup.restore",
+    entityType: "backup",
+    entityId: name,
+    details: { safetyBackup, exportedAt: backup.exportedAt, counts },
+  });
   if (UPLOADED_BACKUP_NAME.test(name)) {
     await removeBackupFiles([name]).catch(() => undefined);
   }

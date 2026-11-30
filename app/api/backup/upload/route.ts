@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logActivitySafe } from "@/lib/activity";
 import { getOwnerSessionId } from "@/lib/auth";
 import { encryptBackup, isEncryptedBackup } from "@/lib/backup-encryption";
 import { saveBackupFile } from "@/lib/storage";
@@ -16,7 +17,8 @@ const MAX_BYTES = 19 * 1024 * 1024;
  * (restoreFromBackup), which also checks the file.
  */
 export async function PUT(request: Request) {
-  if (!(await getOwnerSessionId())) {
+  const userId = await getOwnerSessionId();
+  if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -52,5 +54,11 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "The file could not be uploaded. Please try again." }, { status: 500 });
   }
 
+  await logActivitySafe(userId, {
+    action: "backup.upload",
+    entityType: "backup",
+    entityId: name,
+    details: { bytes: bytes.length },
+  });
   return NextResponse.json({ name });
 }

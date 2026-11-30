@@ -1,24 +1,15 @@
 import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
+import { logActivitySafe, requestInfoFromHeaders } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { checkLoginCode, EMAIL_CODE_AMR, emailCodeLoginDisabled } from "@/lib/login-codes";
 import { checkLoginPassword } from "@/lib/login-password";
-import {
-  clearLoginFailures,
-  clientIpFromForwardedFor,
-  isLoginBlocked,
-  recordLoginFailure,
-} from "@/lib/login-rate-limit";
+import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from "@/lib/login-rate-limit";
 
 /** Sessions last a week, then the owner signs in again. */
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
 type UserRow = { id: string; email: string; name: string | null; password_updated_at: string };
-
-function clientIp(headers: Record<string, unknown> | undefined): string | null {
-  const forwarded = headers?.["x-forwarded-for"];
-  return clientIpFromForwardedFor(typeof forwarded === "string" ? forwarded : null);
-}
 
 /**
  * Signing in has two steps (TSK-38 package 7b): app/login/actions.ts
@@ -41,7 +32,8 @@ export const authOptions: NextAuthOptions = {
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials, req) {
-        const ip = clientIp(req?.headers);
+        const request = requestInfoFromHeaders(req?.headers);
+        const ip = request.ip;
         let user: UserRow | null = null;
         let amr: string;
 
@@ -62,10 +54,26 @@ export const authOptions: NextAuthOptions = {
               )
             : null;
           if (account && isLoginBlocked(account.email, ip)) {
+            await logActivitySafe(null, {
+              action: "auth.login_failed",
+              outcome: "denied",
+              entityType: "user",
+              entityId: account.id,
+              details: { reason: "locked", step: "code" },
+              request,
+            });
             throw new Error("Too many attempts. Please wait 15 minutes and try again.");
           }
           if (!result.ok) {
             if (account) recordLoginFailure(account.email, ip);
+            await logActivitySafe(null, {
+              action: "auth.login_failed",
+              outcome: "failed",
+              entityType: "user",
+              entityId: account?.id ?? null,
+              details: { reason: "code_rejected", message: result.error },
+              request,
+            });
             throw new Error(result.error);
           }
           // Password and code both right: a complete sign-in, so earlier wrong
@@ -75,7 +83,7 @@ export const authOptions: NextAuthOptions = {
           amr = EMAIL_CODE_AMR;
         } else if (emailCodeLoginDisabled()) {
           // Emergency switch on: the password alone.
-          const checked = await checkLoginPassword(credentials?.email ?? "", credentials?.password ?? "", ip, {
+          const checked = await checkLoginPassword(credentials?.email ?? "", credentials?.password ?? "", request, {
             clearOnSuccess: true,
           });
           if ("error" in checked) throw new Error(checked.error);
@@ -87,10 +95,23 @@ export const authOptions: NextAuthOptions = {
 
         if (!user) return null;
         await db.execute("update public.crm_users set last_login_at = now() where id = $1", [user.id]);
+        await logActivitySafe(user.id, {
+          action: "auth.login",
+          entityType: "user",
+          entityId: user.id,
+          details: { method: amr },
+          request,
+        });
         return { id: user.id, email: user.email, name: user.name, passwordVersion: user.password_updated_at, amr };
       },
     }),
   ],
+  events: {
+    // Signing out (the Sign out button, or the browser after a password change).
+    async signOut({ token }) {
+      if (token?.sub) await logActivitySafe(token.sub, { action: "auth.logout", entityType: "user", entityId: token.sub });
+    },
+  },
   callbacks: {
     // The session records which password it was made with (a password change
     // ends it) and how the user signed in (password-only sessions are refused

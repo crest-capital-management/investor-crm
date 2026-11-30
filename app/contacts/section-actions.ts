@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { logActivitySafe } from "@/lib/activity";
 import { requireActionAuth } from "@/lib/auth";
 import { db, isUniqueViolation } from "@/lib/db";
 import { isUuid } from "@/lib/validate";
@@ -99,7 +100,7 @@ export async function moveContactsToSection(
   contactIds: string[],
   sectionId: string | null,
 ): Promise<{ success: true; updated: number } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (sectionId !== null && !isUuid(sectionId)) return { error: "Unknown section." };
 
@@ -120,6 +121,11 @@ export async function moveContactsToSection(
   } catch (err) {
     return failure(err, "The contacts could not be moved.");
   }
+  await logActivitySafe(userId, {
+    action: "contact.section_move",
+    entityType: "contact",
+    details: { sectionId, selected: ids.length, updated },
+  });
   refresh();
   return { success: true, updated };
 }

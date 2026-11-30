@@ -2,7 +2,7 @@ import { gzipSync } from "node:zlib";
 import { db } from "@/lib/db";
 import { encryptBackup } from "@/lib/backup-encryption";
 import { listBackupFiles, removeBackupFiles, saveBackupFile } from "@/lib/storage";
-import { CRM_TABLES } from "@/lib/crm-tables";
+import { BACKUP_ONLY_TABLES, CRM_TABLES } from "@/lib/crm-tables";
 
 /** Daily backups older than this are deleted. */
 export const BACKUP_RETENTION_DAYS = 30;
@@ -13,10 +13,13 @@ export interface CrmBackup {
   data: Record<string, unknown[]>;
 }
 
-/** Every CRM table, including soft-deleted rows. Throws if a required table fails. */
+/**
+ * Every CRM table, including soft-deleted rows, plus the activity log (saved,
+ * never restored: lib/crm-tables.ts). Throws if a required table fails.
+ */
 export async function buildCrmBackup(): Promise<CrmBackup> {
   const data: Record<string, unknown[]> = {};
-  for (const { table, orderBy, optional } of CRM_TABLES) {
+  for (const { table, orderBy, optional } of [...CRM_TABLES, ...BACKUP_ONLY_TABLES]) {
     try {
       // Table and column names come from the fixed list in lib/crm-tables.ts, never from user input.
       // rawQuery: encrypted columns stay encrypted in the backup file.

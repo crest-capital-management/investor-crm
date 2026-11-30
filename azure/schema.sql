@@ -446,4 +446,49 @@ create index broadcast_recipients_phone_hash_idx on public.broadcast_recipients 
 alter table public.contacts add column tag_hashes text[];
 create index contacts_tag_hashes_gin_idx on public.contacts using gin (tag_hashes);
 
+-- Activity log (formerly azure/migrations/007_activity_log.sql): who did what.
+-- Append-only (trigger below); `details` and `ip` are encrypted; no foreign
+-- keys so entries outlive deleted logins and contacts. Backed up, never restored.
+create table public.activity_log (
+  id           bigint generated always as identity primary key,
+  occurred_at  timestamp with time zone not null default now(),
+  actor_id     uuid,
+  actor_role   text,
+  action       text not null,
+  entity_type  text,
+  entity_id    text,
+  contact_id   uuid,
+  outcome      text not null default 'success' check (outcome in ('success', 'denied', 'failed')),
+  details      text,
+  ip_hash      text,
+  ip           text,
+  user_agent   text,
+  request_id   uuid
+);
+
+create index activity_log_occurred_idx on public.activity_log (occurred_at desc);
+create index activity_log_actor_idx    on public.activity_log (actor_id, occurred_at desc);
+create index activity_log_contact_idx  on public.activity_log (contact_id, occurred_at desc);
+create index activity_log_action_idx   on public.activity_log (action, occurred_at desc);
+
+create function public.activity_log_append_only()
+returns trigger
+language plpgsql
+as $function$
+begin
+  if coalesce(current_setting('app.activity_log_retention', true), '') = 'on' then
+    return coalesce(old, new);
+  end if;
+  raise exception 'activity_log is append-only (% refused)', tg_op;
+end;
+$function$;
+
+create trigger activity_log_no_change
+  before update or delete on public.activity_log
+  for each row execute function public.activity_log_append_only();
+
+create trigger activity_log_no_truncate
+  before truncate on public.activity_log
+  for each statement execute function public.activity_log_append_only();
+
 commit;
