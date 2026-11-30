@@ -5,7 +5,7 @@ import { CRM_TABLES } from "@/lib/crm-tables";
 
 /**
  * Restoring a full backup (made by lib/backup.ts, or downloaded as JSON from
- * My Profile): every CRM table is emptied and refilled from the backup in one
+ * Settings): every CRM table is emptied and refilled from the backup in one
  * transaction, so either all of it is restored or nothing changes. Logins
  * (crm_users) are never touched.
  */

@@ -1,13 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import {
+  ArrowRight,
   Bell,
   Database,
   Download,
   FileSpreadsheet,
   Mail,
   Palette,
+  ShieldCheck,
   Sun,
 } from "lucide-react";
 
@@ -114,14 +117,7 @@ export function SettingsPanel({
 
   return (
     <>
-      <div className="mt-10">
-        <h2 className="text-xl font-semibold">Settings</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Preferences for how the CRM looks and what it notifies you about.
-        </p>
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <SettingsCard
           icon={Palette}
           title="Appearance"
@@ -250,6 +246,19 @@ export function SettingsPanel({
           </div>
           <StoredBackups />
           <RestoreBackup />
+        </SettingsCard>
+
+        <SettingsCard
+          icon={ShieldCheck}
+          title="Security log"
+          description="Who signed in, and who backed up, restored, exported, deleted or changed data in bulk. Entries can't be changed or deleted."
+        >
+          <div>
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/security-log" />}>
+              Open the security log
+              <ArrowRight className="size-4" />
+            </Button>
+          </div>
         </SettingsCard>
       </div>
 

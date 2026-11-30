@@ -182,11 +182,11 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
   return (
     <div className="flex min-h-0 flex-col p-4 sm:p-6 lg:p-8">
       <Link
-        href="/my-profile"
+        href="/settings"
         className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />
-        My Profile
+        Settings
       </Link>
       <h1 className="mt-2 text-2xl font-semibold">Security log</h1>
       <p className="mt-1 text-sm text-muted-foreground">

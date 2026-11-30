@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 /**
  * Downloads a fresh full backup. Like the stored backups it is encrypted with
  * the backup key (lib/backup-encryption.ts), so it stays protected on the PC
- * it is saved to. It can be restored from My Profile as it is; to read it
+ * it is saved to. It can be restored from Settings as it is; to read it
  * outside the CRM: node azure/decrypt-backup.mjs <file>.
  */
 export async function GET() {

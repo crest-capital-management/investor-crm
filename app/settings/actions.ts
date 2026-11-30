@@ -64,6 +64,6 @@ export async function saveAppSettings(settings: AppSettings) {
       notifyBroadcasts: Boolean(settings.notifyBroadcasts),
     },
   });
-  revalidatePath("/my-profile");
+  revalidatePath("/settings");
   return { success: true as const };
 }
