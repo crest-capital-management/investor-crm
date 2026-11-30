@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PaginationControls } from "@/components/pagination-controls";
+import { SecurityLogFilters } from "@/components/security-log-filters";
 import { ACTIVITY_ACTIONS } from "@/lib/activity";
 import { requireAuthFast } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -178,9 +179,6 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
     );
   }
 
-  const selectClass =
-    "h-9 rounded-md border bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring";
-
   return (
     <div className="flex min-h-0 flex-col p-4 sm:p-6 lg:p-8">
       <Link
@@ -196,63 +194,17 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
         changed or deleted. Times are India time.
       </p>
 
-      <form method="get" className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Event
-          <select name="event" defaultValue={event} className={selectClass}>
-            <option value="">All events</option>
-            {GROUPS.map((group) => (
-              <optgroup key={group.value} label={group.label}>
-                <option value={group.value}>All: {group.label.toLowerCase()}</option>
-                {ACTIVITY_ACTIONS.filter((a) => a.startsWith(`${group.value}.`)).map((action) => (
-                  <option key={action} value={action}>
-                    {ACTION_LABELS[action] ?? action}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Person
-          <select name="person" defaultValue={person} className={selectClass}>
-            <option value="">Everyone</option>
-            {people.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name ? `${p.name} (${p.email})` : p.email}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          Result
-          <select name="outcome" defaultValue={outcome} className={selectClass}>
-            <option value="">Any</option>
-            <option value="success">Done</option>
-            <option value="failed">Failed</option>
-            <option value="denied">Refused</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          From
-          <input type="date" name="from" defaultValue={from} className={selectClass} />
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-          To
-          <input type="date" name="to" defaultValue={to} className={selectClass} />
-        </label>
-        <button
-          type="submit"
-          className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          Show
-        </button>
-        {(event || person || from || to || outcome) && (
-          <Link href="/security-log" className="h-9 px-2 text-sm leading-9 text-muted-foreground hover:text-foreground">
-            Clear
-          </Link>
-        )}
-      </form>
+      <SecurityLogFilters
+        groups={GROUPS.map((group) => ({
+          ...group,
+          actions: ACTIVITY_ACTIONS.filter((a) => a.startsWith(`${group.value}.`)).map((action) => ({
+            value: action,
+            label: ACTION_LABELS[action] ?? action,
+          })),
+        }))}
+        people={people.map((p) => ({ value: p.id, label: p.name ? `${p.name} (${p.email})` : p.email }))}
+        current={{ event, person, outcome, from, to }}
+      />
 
       <div className="mt-4 overflow-x-auto rounded-xl border bg-card">
         <table className="w-full min-w-[760px] text-sm">
