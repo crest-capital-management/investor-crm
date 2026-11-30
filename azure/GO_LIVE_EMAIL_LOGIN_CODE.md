@@ -8,7 +8,13 @@ What goes live: signing in has two steps, for **every** account.
 2. The code. It works once, for 10 minutes; only the newest code counts
    ("Send a new code" replaces it). 5 wrong codes end the attempt, at most 5
    codes per account per 15 minutes, and wrong codes count towards the login
-   lockout (5 wrong in 15 minutes per address).
+   lockout (5 wrong in 15 minutes per address). A complete sign-in (password
+   and code) clears that count; a right password alone does not.
+
+- The email's subject and preview line do not contain the code (they show on
+  phone lock screens); the code is only inside the email. It comes from the
+  Brevo sender in the server `.env` (`BREVO_SENDER_EMAIL`, shown as
+  `BREVO_SENDER_NAME`, default "CREST CRM"), which every user sees.
 
 - Codes are stored only as keyed fingerprints (`login_codes` table,
   migration 006), cleaned up after a day; never in backups.
@@ -33,7 +39,9 @@ to sign in and leaves no usable code, and never prints the code; a 7a-style
 session (no code) is refused by pages and API; the emergency switch signs in
 with the password and warns at start-up, and turning it off ends those
 sessions. A database error on the code step shows a plain message, not the
-database's.
+database's. 30 Nov 2026 (review fixes): generic subject and preview line;
+4 wrong codes then the right one signs in, and the next sign-in starts with
+a clean count (2 wrong codes, then the right one, signs in).
 
 Who: **A** = Aditya, **S** = Sharath (server).
 
@@ -42,9 +50,10 @@ Who: **A** = Aditya, **S** = Sharath (server).
 | # | Who | Step | Check |
 |---|---|---|---|
 | 1 | A | Every login must have a **real mailbox** its owner reads (codes go there). List them: `node azure/delete-user.mjs` shows the logins (just press Ctrl+C at the question). Remove logins nobody uses (e.g. `test@example.com`, which can't receive email). | Each remaining email is a real, read mailbox. |
-| 2 | A | Email works on live: My Profile → Send test reminder email. | The email arrives (check spam too). |
-| 3 | A | `node azure/run-sql.mjs azure/migrations/006_login_codes.sql` (type `crest_crm`). | "Applied ...006_login_codes.sql." |
-| 4 | S | Note the current commit (`git rev-parse HEAD`), the rollback target. | |
+| 2 | A + S | The codes go to every user, so send them from a **company address**, not a person's (e.g. `noreply@crest-group.co`). A: Brevo → Senders, Domains & Dedicated IPs → Senders → Add a sender, then click the link Brevo emails to that address. S: set `BREVO_SENDER_EMAIL` to it in the server `.env` and restart. | Brevo shows the sender as verified. |
+| 3 | A | Email works on live: My Profile → Send test reminder email. | The email arrives from the company address (check spam too). |
+| 4 | A | `node azure/run-sql.mjs azure/migrations/006_login_codes.sql` (type `crest_crm`). | "Applied ...006_login_codes.sql." |
+| 5 | S | Note the current commit (`git rev-parse HEAD`), the rollback target. | |
 
 ## Deploy and check
 
@@ -60,5 +69,5 @@ Who: **A** = Aditya, **S** = Sharath (server).
 - Codes don't arrive (Brevo down, sender blocked): S adds
   `EMAIL_CODE_LOGIN_DISABLED=1` to the server `.env` and restarts (password
   only, temporarily). Remove it once email works.
-- Anything else: S deploys the commit from "Before the deploy" step 4. The
+- Anything else: S deploys the commit from "Before the deploy" step 5. The
   `login_codes` table can stay.
