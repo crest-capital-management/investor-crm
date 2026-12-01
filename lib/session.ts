@@ -26,6 +26,8 @@ import { isRole, type Role } from "@/lib/roles";
 // Lookups are cached briefly: the chat polls every few seconds. A change made
 // from another process (a script) takes effect within this time.
 const CACHE_MS = 10_000;
+// At most this many accounts are cached; beyond that the oldest entry goes.
+const CACHE_MAX_ENTRIES = 1000;
 
 type AccountState = { passwordUpdatedAt: string; role: Role; active: boolean } | null;
 const cache = new Map<string, { at: number; account: AccountState }>();
@@ -43,8 +45,15 @@ async function accountState(userId: string): Promise<AccountState> {
     row && isRole(row.role)
       ? { passwordUpdatedAt: row.password_updated_at, role: row.role, active: row.status === "active" }
       : null;
+  // Re-inserting moves the account to the end, so the first key is always the
+  // least recently looked up. Only that one is dropped when the cache is full
+  // (not the whole cache, which would send every session to the database at once).
+  cache.delete(userId);
   cache.set(userId, { at: Date.now(), account });
-  if (cache.size > 1000) cache.clear();
+  if (cache.size > CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
   return account;
 }
 

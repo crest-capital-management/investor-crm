@@ -213,7 +213,11 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
     for (const section of await db.query<{ id: string; name: string }>("select id, name from public.contact_sections")) {
       sections.set(section.id, section.name);
     }
-    const ids = [...new Set(rows.flatMap((row) => contactIdsOf(row, readDetails(row.details))))];
+    // Only the names shown are fetched: a bulk change can carry thousands of
+    // ids, of which each row shows MAX_CONTACT_NAMES (the rest as "and N more").
+    const ids = [
+      ...new Set(rows.flatMap((row) => contactIdsOf(row, readDetails(row.details)).slice(0, MAX_CONTACT_NAMES))),
+    ];
     if (ids.length) {
       const found = await db.query<{ id: string; name: string | null; deleted_at: string | null }>(
         "select id, name, deleted_at from public.contacts where id = any($1::uuid[])",
