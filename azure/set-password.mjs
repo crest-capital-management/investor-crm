@@ -4,6 +4,9 @@
 // bcrypt hash. An email that already exists keeps its id and only gets a new password;
 // a new email gets a new account (the first one ever created takes CRM_OWNER_ID as its id).
 // The name is stored encrypted (TSK-38 phase 2), so it needs PII_ENCRYPTION_SECRET_KEY.
+// A new login also asks for its role (super_admin, admin or user; migration 008).
+// The very first login is always a super admin. An existing login keeps its role
+// (change roles on the Users page once it exists).
 import crypto from "node:crypto";
 import readline from "node:readline";
 import bcrypt from "bcryptjs";
@@ -54,6 +57,25 @@ run(async () => {
     }
     const hash = await bcrypt.hash(password, 12);
 
+    // Roles exist once migration 008 is applied.
+    const hasRoles =
+      (await client.query(
+        "select 1 from information_schema.columns where table_schema = 'public' and table_name = 'crm_users' and column_name = 'role'",
+      )).rowCount > 0;
+    const isNew = (await client.query("select 1 from public.crm_users where email = $1", [email])).rowCount === 0;
+    let role = null;
+    if (hasRoles && isNew) {
+      const anySuperAdmin =
+        (await client.query("select 1 from public.crm_users where role = 'super_admin' and status = 'active'")).rowCount > 0;
+      if (!anySuperAdmin) {
+        role = "super_admin";
+        console.log("This is the first login, so it becomes a super admin.");
+      } else {
+        role = (await ask("Role (super_admin, admin or user) [user]: ")).trim().toLowerCase() || "user";
+        if (!["super_admin", "admin", "user"].includes(role)) throw new Error("The role must be super_admin, admin or user.");
+      }
+    }
+
     // The change and its activity-log entry are saved together.
     let message = "";
     await withScriptActivity(client, "set-password.mjs", async () => {
@@ -73,13 +95,20 @@ run(async () => {
         ? (await client.query("select 1 from public.crm_users where id = $1", [ownerId])).rowCount > 0
         : true;
       const id = ownerId && !ownerTaken ? ownerId : crypto.randomUUID();
-      await client.query("insert into public.crm_users (id, email, name, password_hash) values ($1, $2, $3, $4)", [
-        id,
-        email,
-        encryptField(name),
-        hash,
-      ]);
-      message = `Login created for ${email}. It can sign in now.`;
+      if (role) {
+        await client.query(
+          "insert into public.crm_users (id, email, name, password_hash, role) values ($1, $2, $3, $4, $5)",
+          [id, email, encryptField(name), hash, role],
+        );
+      } else {
+        await client.query("insert into public.crm_users (id, email, name, password_hash) values ($1, $2, $3, $4)", [
+          id,
+          email,
+          encryptField(name),
+          hash,
+        ]);
+      }
+      message = `Login created for ${email}${role ? ` (${role})` : ""}. It can sign in now.`;
       return { action: "user.create", userId: id };
     });
     console.log(message);

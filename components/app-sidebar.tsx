@@ -19,6 +19,9 @@ import {
 import { useSidebar } from "@/components/sidebar-provider";
 import { TAG_OPTIONS } from "@/lib/tags";
 import { getUnreadConversationCount } from "@/app/unread-messages/actions";
+import { getMyRole } from "@/app/my-profile/actions";
+import { can, type Capability } from "@/lib/permissions";
+import type { Role } from "@/lib/roles";
 import { UNREAD_CHANGED_EVENT } from "@/lib/unread-events";
 import { startVisibleInterval } from "@/lib/visible-interval";
 import { isPublicPath } from "@/lib/public-routes";
@@ -30,15 +33,17 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 
-const navItems = [
+// `capability`: shown only to roles that have it (lib/permissions.ts). Hiding a
+// link is only cosmetic; the pages themselves check the role.
+const navItems: Array<{ href: string; label: string; icon: typeof Users; capability?: Capability }> = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/unread-messages", label: "Unread Messages", icon: MessageCircle },
   { href: "/groups", label: "Groups", icon: Folder },
   { href: "/investors", label: "Investors", icon: TrendingUp },
   { href: "/follow-ups", label: "Follow-ups", icon: CalendarClock },
-  { href: "/broadcasts", label: "Broadcasts", icon: Megaphone },
-  { href: "/templates", label: "Templates", icon: FileText },
+  { href: "/broadcasts", label: "Broadcasts", icon: Megaphone, capability: "broadcasts.manage" },
+  { href: "/templates", label: "Templates", icon: FileText, capability: "templates.manage" },
 ];
 
 function tagHref(tag: string) {
@@ -50,7 +55,23 @@ export function AppSidebar() {
   const { isOpen, setIsOpen, close } = useSidebar();
   const [tagsOpen, setTagsOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [role, setRole] = useState<Role | null>(null);
   const isPublic = isPublicPath(pathname);
+
+  // The role decides which links show. Re-read on every page change, so a
+  // role change or a new sign-in shows up without reloading.
+  useEffect(() => {
+    if (isPublic) return;
+    let cancelled = false;
+    getMyRole()
+      .then((value) => {
+        if (!cancelled) setRole(value);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isPublic, pathname]);
 
   // Depends on isPublic, not pathname, so moving between pages doesn't restart polling.
   useEffect(() => {
@@ -96,7 +117,9 @@ export function AppSidebar() {
 
   const renderNavLinks = (isMobile = false) => (
     <nav className="flex flex-col gap-1">
-      {navItems.map((item) => {
+      {navItems
+        .filter((item) => !item.capability || (role !== null && can(role, item.capability)))
+        .map((item) => {
         const isActive = pathname === item.href;
         const Icon = item.icon;
         return (

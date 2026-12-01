@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionAuth, requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import {
   fetchWhatsAppMessageTemplates,
@@ -77,7 +78,7 @@ function validateTemplateInput(data: {
 }
 
 export async function createTemplate(data: CreateTemplateInput) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("templates.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -109,7 +110,7 @@ export async function createTemplate(data: CreateTemplateInput) {
 }
 
 export async function updateTemplate(id: string, data: UpdateTemplateInput) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("templates.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -169,7 +170,7 @@ export async function updateTemplate(id: string, data: UpdateTemplateInput) {
 }
 
 export async function deleteTemplate(id: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("templates.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -248,7 +249,7 @@ export interface SyncMetaTemplatesResult {
  * refreshes text, category and approval status.
  */
 export async function syncMetaTemplates(): Promise<SyncMetaTemplatesResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("templates.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }

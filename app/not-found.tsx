@@ -13,7 +13,7 @@ export default function NotFound() {
           This page doesn&apos;t exist, or the contact, broadcast or template was deleted.
         </p>
       </div>
-      <Button render={<Link href="/dashboard" />}>Back to dashboard</Button>
+      <Button nativeButton={false} render={<Link href="/dashboard" />}>Back to dashboard</Button>
     </div>
   );
 }

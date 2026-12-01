@@ -1,7 +1,8 @@
 "use server";
 
 import { logActivity, logActivitySafe } from "@/lib/activity";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionAuth, requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { emailHash, phoneHash, phoneMatch, tagColumns } from "@/lib/pii";
@@ -877,7 +878,7 @@ export async function deleteMeetingNote(noteId: string, contactId: string) {
 export type ContactGroupOption = { id: string; name: string };
 
 export async function getContactGroupOptions(contactId: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -899,7 +900,7 @@ export async function getContactGroupOptions(contactId: string) {
 }
 
 export async function addContactToGroups(contactId: string, groupIds: string[]) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId, groupIds)) return { error: INVALID_ID_ERROR };
 
@@ -959,7 +960,7 @@ export async function addContactToGroups(contactId: string, groupIds: string[]) 
 }
 
 export async function deleteContact(id: string) {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("contacts.delete"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
@@ -983,7 +984,7 @@ export async function deleteContact(id: string) {
 }
 
 export async function deleteContacts(ids: string[]) {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("contacts.delete"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(ids)) return { error: INVALID_ID_ERROR };
 
@@ -1084,7 +1085,7 @@ export type ImportContactsResult =
 const IMPORT_INSERT_BATCH_SIZE = 300;
 
 export async function importContacts(rowsRaw: string, sectionId?: string | null): Promise<ImportContactsResult> {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("contacts.import"));
   if (authError) return { error: "Unauthorized" };
 
   let rows: ImportContactRow[];

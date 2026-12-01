@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { logActivitySafe } from "@/lib/activity";
-import { getOwnerSessionId } from "@/lib/auth";
+import { getPrincipalWithRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { encryptBackup, isEncryptedBackup } from "@/lib/backup-encryption";
 import { saveBackupFile } from "@/lib/storage";
 
@@ -17,7 +18,7 @@ const MAX_BYTES = 19 * 1024 * 1024;
  * (restoreFromBackup), which also checks the file.
  */
 export async function PUT(request: Request) {
-  const userId = await getOwnerSessionId();
+  const userId = (await getPrincipalWithRole(minRole("backup.manage")))?.id;
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

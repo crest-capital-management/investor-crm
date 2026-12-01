@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { SettingsPanel } from "@/components/settings-panel";
-import { requireAuthFast } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { getAppSettings } from "@/lib/settings";
 
 export const metadata: Metadata = {
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
  * super admin only.
  */
 export default async function SettingsPage() {
-  await requireAuthFast();
+  await requireRole(minRole("settings.manage"));
   const settings = await getAppSettings();
 
   return (

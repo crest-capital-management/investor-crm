@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import {
   normalizeGroupMembers,
@@ -56,7 +57,7 @@ async function groupExists(groupId: string) {
 }
 
 export async function addGroup(name: string, contactIds: string[]) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactIds)) return { error: INVALID_ID_ERROR };
 
@@ -112,7 +113,7 @@ export async function addGroup(name: string, contactIds: string[]) {
 }
 
 export async function updateGroup(id: string, formData: FormData) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
@@ -136,7 +137,7 @@ export async function updateGroup(id: string, formData: FormData) {
 }
 
 export async function deleteGroup(id: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
@@ -155,7 +156,7 @@ export async function deleteGroup(id: string) {
 }
 
 export async function removeContactFromGroup(groupId: string, contactId: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(groupId, contactId)) return { error: INVALID_ID_ERROR };
 
@@ -206,7 +207,7 @@ export async function removeContactFromGroup(groupId: string, contactId: string)
 }
 
 export async function removeContactsFromGroup(groupId: string, contactIds: string[]) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(groupId, contactIds)) return { error: INVALID_ID_ERROR };
 
@@ -271,7 +272,7 @@ export async function removeContactsFromGroup(groupId: string, contactIds: strin
 }
 
 export async function deleteGroups(ids: string[]) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(ids)) return { error: INVALID_ID_ERROR };
 
@@ -316,7 +317,7 @@ export type GroupContactOption = {
 };
 
 export async function getGroupContactOptions(groupId: string, search = "") {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(groupId)) return { error: INVALID_ID_ERROR };
 
@@ -366,7 +367,7 @@ const NEW_GROUP_CONTACT_LIMIT = 100;
  * than loading every contact, which keeps the sheet fast with thousands of rows.
  */
 export async function searchContactsForNewGroup(search = "") {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
 
   const trimmedSearch = search.trim();
@@ -390,7 +391,7 @@ export async function searchContactsForNewGroup(search = "") {
 }
 
 export async function addContactsToGroup(groupId: string, contactIds: string[]) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(groupId, contactIds)) return { error: INVALID_ID_ERROR };
 

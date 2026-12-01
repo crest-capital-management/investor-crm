@@ -2,10 +2,19 @@
 
 import bcrypt from "bcryptjs";
 import { logActivity } from "@/lib/activity";
-import { requireActionAuth } from "@/lib/auth";
+import { getPrincipal, requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { confirmPassword } from "@/lib/reauth";
+import type { Role } from "@/lib/roles";
 import { forgetSessionCache } from "@/lib/session";
+
+/**
+ * The signed-in person's role, for showing or hiding menu links (the sidebar).
+ * Only cosmetic: every page and action checks the role again on the server.
+ */
+export async function getMyRole(): Promise<Role | null> {
+  return (await getPrincipal())?.role ?? null;
+}
 
 /** Same rule as azure/set-password.mjs. */
 const MIN_PASSWORD_LENGTH = 12;

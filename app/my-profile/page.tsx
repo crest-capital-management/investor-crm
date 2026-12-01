@@ -17,6 +17,8 @@ import { ChangePassword } from "@/components/change-password";
 import { LogoutButton } from "@/components/logout-button";
 import { Button } from "@/components/ui/button";
 import { requireAuth, type CrmUser } from "@/lib/auth";
+import { can } from "@/lib/permissions";
+import { ROLE_LABELS } from "@/lib/roles";
 
 export const metadata: Metadata = {
   title: "My Profile",
@@ -72,7 +74,7 @@ function formatDateTime(dateStr: string | null | undefined) {
 }
 
 export default async function MyProfilePage() {
-  const { user } = await requireAuth();
+  const { user, principal } = await requireAuth();
 
   const profile = extractProfileDetails(user);
 
@@ -87,10 +89,12 @@ export default async function MyProfilePage() {
           </p>
         </div>
         {/* Settings has its own page, reached from here (not from the sidebar). */}
-        <Button variant="outline" className="w-fit" nativeButton={false} render={<Link href="/settings" />}>
-          <Settings className="size-4" />
-          Settings
-        </Button>
+        {can(principal.role, "settings.manage") && (
+          <Button variant="outline" className="w-fit" nativeButton={false} render={<Link href="/settings" />}>
+            <Settings className="size-4" />
+            Settings
+          </Button>
+        )}
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -110,6 +114,10 @@ export default async function MyProfilePage() {
               </p>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                  <ShieldCheck className="h-3 w-3" />
+                  {ROLE_LABELS[user.role]}
+                </span>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   Active

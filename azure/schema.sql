@@ -491,4 +491,74 @@ create trigger activity_log_no_truncate
   before truncate on public.activity_log
   for each statement execute function public.activity_log_append_only();
 
+-- Roles and access (formerly azure/migrations/008_roles_and_access.sql).
+-- The first login (azure/set-password.mjs) is always a super admin.
+alter table public.crm_users
+  add column role text not null default 'user'
+    constraint crm_users_role_check check (role in ('super_admin', 'admin', 'user')),
+  add column status text not null default 'active'
+    constraint crm_users_status_check check (status in ('active', 'disabled')),
+  add column must_change_password boolean not null default false,
+  add column created_by uuid,
+  add column disabled_at timestamp with time zone;
+
+-- Which contacts, sections, groups or tags a user may see.
+create table public.user_access_grants (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.crm_users (id) on delete cascade,
+  contact_id  uuid references public.contacts (id) on delete cascade,
+  section_id  uuid references public.contact_sections (id) on delete cascade,
+  group_id    uuid references public.groups (id) on delete cascade,
+  tag_hash    text,
+  granted_by  uuid,
+  granted_at  timestamp with time zone not null default now(),
+  note        text,
+  constraint user_access_grants_one_target
+    check (num_nonnulls(contact_id, section_id, group_id, tag_hash) = 1)
+);
+create unique index user_access_grants_contact_uq on public.user_access_grants (user_id, contact_id) where contact_id is not null;
+create unique index user_access_grants_section_uq on public.user_access_grants (user_id, section_id) where section_id is not null;
+create unique index user_access_grants_group_uq   on public.user_access_grants (user_id, group_id)   where group_id   is not null;
+create unique index user_access_grants_tag_uq     on public.user_access_grants (user_id, tag_hash)   where tag_hash   is not null;
+create index user_access_grants_contact_idx on public.user_access_grants (contact_id);
+
+-- "Who did it" columns (no foreign keys: history outlives a removed login).
+alter table public.contacts          add column created_by uuid;
+alter table public.interactions      add column created_by uuid, add column updated_by uuid;
+alter table public.follow_ups        add column created_by uuid, add column completed_by uuid, add column assigned_to uuid;
+alter table public.whatsapp_messages add column sent_by uuid, add column origin text
+  constraint whatsapp_messages_origin_check check (origin is null or origin in ('user', 'broadcast', 'auto_reply', 'system'));
+alter table public.broadcasts        add column created_by uuid, add column sent_by uuid;
+alter table public.portfolio_updates add column created_by uuid;
+alter table public.groups            add column created_by uuid;
+alter table public.contact_sections  add column created_by uuid;
+alter table public.templates         add column created_by uuid;
+create index contacts_created_by_idx on public.contacts (created_by) where created_by is not null;
+
+-- What a user can see: contacts they added, or were given directly, through
+-- a section, a group or a tag. Deleted contacts never.
+create function public.visible_contact_ids(p_user uuid)
+returns setof uuid
+language sql
+stable
+as $function$
+  select c.id
+    from public.contacts c
+   where c.deleted_at is null
+     and (
+       c.created_by = p_user
+       or exists (
+         select 1
+           from public.user_access_grants g
+          where g.user_id = p_user
+            and (
+              g.contact_id = c.id
+              or g.section_id = c.section_id
+              or g.tag_hash = any (c.tag_hashes)
+              or g.group_id in (select cg.group_id from public.contact_groups cg where cg.contact_id = c.id)
+            )
+       )
+     )
+$function$;
+
 commit;

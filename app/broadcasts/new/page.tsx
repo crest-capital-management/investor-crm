@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { requireAuthFast } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { loadBroadcastContactChoices } from "@/lib/sections";
 import { BroadcastEditor } from "@/components/broadcast-editor";
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function NewBroadcastPage() {
-  await requireAuthFast();
+  await requireRole(minRole("broadcasts.manage"));
 
   // A failed lookup leaves that picker empty, as before.
   const [groups, contactChoices, templates] = await Promise.all([

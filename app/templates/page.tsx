@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireAuthFast } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import type { TemplateData } from "@/app/templates/actions";
 import { PaginationControls } from "@/components/pagination-controls";
 import { TemplatesTable } from "@/components/templates-table";
@@ -20,7 +21,7 @@ export default async function TemplatesPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const requestedPage = parsePage((await searchParams).page);
-  await requireAuthFast();
+  await requireRole(minRole("templates.manage"));
 
   let totalCount: number;
   let page: number;

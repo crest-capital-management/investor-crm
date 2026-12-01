@@ -4,7 +4,8 @@ import { ArrowLeft } from "lucide-react";
 import { PaginationControls } from "@/components/pagination-controls";
 import { SecurityLogFilters } from "@/components/security-log-filters";
 import { ACTIVITY_ACTIONS } from "@/lib/activity";
-import { requireAuthFast } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { decryptJson } from "@/lib/encryption";
 import { getTotalPages, parsePage } from "@/lib/pagination";
@@ -20,6 +21,7 @@ const PAGE_SIZE = 50;
 const ACTION_LABELS: Record<string, string> = {
   "auth.login": "Signed in",
   "auth.login_failed": "Sign-in refused",
+  "auth.login_blocked": "Sign-in refused (login switched off)",
   "auth.code_sent": "Sign-in code emailed",
   "auth.logout": "Signed out",
   "auth.password_changed": "Password changed",
@@ -113,7 +115,7 @@ function describeDetails(details: string | null): string {
 
 export default async function SecurityLogPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const query = await searchParams;
-  await requireAuthFast();
+  await requireRole(minRole("security_log.view"));
 
   const event = GROUPS.some((g) => g.value === query.event) || ACTIVITY_ACTIONS.includes(query.event as never)
     ? query.event!
