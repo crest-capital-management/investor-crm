@@ -11,12 +11,12 @@ import {
   Calendar,
   Clock,
   ArrowRight,
+  Settings,
 } from "lucide-react";
 import { ChangePassword } from "@/components/change-password";
 import { LogoutButton } from "@/components/logout-button";
-import { SettingsPanel } from "@/components/settings-panel";
+import { Button } from "@/components/ui/button";
 import { requireAuth, type CrmUser } from "@/lib/auth";
-import { getAppSettings } from "@/lib/settings";
 
 export const metadata: Metadata = {
   title: "My Profile",
@@ -75,16 +75,22 @@ export default async function MyProfilePage() {
   const { user } = await requireAuth();
 
   const profile = extractProfileDetails(user);
-  const settings = await getAppSettings();
 
   return (
     <div className="flex min-h-0 flex-col p-4 sm:p-6 lg:p-8">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-semibold">My Profile</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Account information, CRM workspace access and settings.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold">My Profile</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Your account, workspace and sign-in security.
+          </p>
+        </div>
+        {/* Settings has its own page, reached from here (not from the sidebar). */}
+        <Button variant="outline" className="w-fit" nativeButton={false} render={<Link href="/settings" />}>
+          <Settings className="size-4" />
+          Settings
+        </Button>
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -240,19 +246,6 @@ export default async function MyProfilePage() {
 
           <div className="mt-4 pt-4 border-t flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              Sign-ins, backups, exports and other changes
-            </p>
-            <Link
-              href="/security-log"
-              className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-foreground underline underline-offset-2 hover:text-muted-foreground"
-            >
-              Security log
-              <ArrowRight className="h-3 w-3" />
-            </Link>
-          </div>
-
-          <div className="mt-4 pt-4 border-t flex items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground">
               Change your password (signs you out everywhere)
             </p>
             <ChangePassword />
@@ -267,10 +260,6 @@ export default async function MyProfilePage() {
         </div>
       </div>
 
-      <SettingsPanel
-        initialSettings={settings}
-        envReminderEmail={process.env.REMINDER_EMAIL_TO?.trim() || null}
-      />
     </div>
   );
 }

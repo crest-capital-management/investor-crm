@@ -160,7 +160,7 @@ export interface DispatchFollowUpRemindersSummary {
  * conversations still waiting for a reply, and emails a single digest to the
  * configured reminder recipient. Intended to be called once a day (manually
  * for now; see /api/follow-ups/trigger for the protected endpoint used once a
- * scheduler is wired up). Respects the settings saved on /my-profile.
+ * scheduler is wired up). Respects the settings saved on /settings.
  */
 export async function dispatchDueFollowUpReminders(): Promise<DispatchFollowUpRemindersSummary> {
   return runReminderDispatch({ ignoreEnabledSwitch: false });

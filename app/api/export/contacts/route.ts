@@ -130,7 +130,7 @@ async function respond(userId: string, ids: string[] | null, format: "csv" | "xl
   });
 }
 
-/** All contacts as a CSV (the My Profile download link). */
+/** All contacts as a CSV (the Settings download link). */
 export async function GET() {
   const userId = await getOwnerSessionId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
