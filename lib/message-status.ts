@@ -1,4 +1,5 @@
 import { db, isUniqueViolation } from "@/lib/db";
+import { attributionColumns } from "@/lib/attribution";
 import { encryptField } from "@/lib/encryption";
 
 /** Delivery states in order; a message never moves backwards. */
@@ -45,8 +46,19 @@ export function describeDeliveryError(
   return code !== undefined ? `${base} (code ${code})` : base;
 }
 
+/**
+ * Who a message we sent came from (whatsapp_messages.origin): a person in the
+ * CRM, a broadcast, the automatic reply, or the system.
+ */
+export type MessageOrigin = "user" | "broadcast" | "auto_reply" | "system";
+
+/** SQL columns: who sent a message (sent_by, sent_by_name, sent_by_role) and how (origin). `table` = table name or alias. */
+export function messageSenderColumns(table: string): string {
+  return `${table}.origin, ${attributionColumns(`${table}.sent_by`, "sent_by")}`;
+}
+
 /** The columns the chat needs to show a message right after it is saved. */
-const SAVED_COLUMNS = "id, direction, message_text, media_url, sent_at, created_at, status, status_error";
+const SAVED_COLUMNS = `id, direction, message_text, media_url, sent_at, created_at, status, status_error, ${messageSenderColumns("whatsapp_messages")}`;
 export type SavedMessage = {
   id: string;
   direction: string;
@@ -56,6 +68,10 @@ export type SavedMessage = {
   created_at: string;
   status?: "sent" | "delivered" | "read" | "failed" | null;
   status_error?: string | null;
+  origin?: MessageOrigin | null;
+  sent_by?: string | null;
+  sent_by_name?: string | null;
+  sent_by_role?: string | null;
 };
 
 /**
@@ -68,6 +84,9 @@ export async function insertOutboundMessage(
     message_text: string | null;
     media_url?: string | null;
     sent_at?: string;
+    /** The person who sent it (null for broadcasts, auto-replies and the system). */
+    sent_by: string | null;
+    origin: MessageOrigin;
   },
   wamid: string | undefined,
 ): Promise<{ error: { message: string } | null; message?: SavedMessage }> {
@@ -82,25 +101,35 @@ export async function insertOutboundMessage(
   if (wamid) {
     try {
       const message = await db.one<SavedMessage>(
-        `insert into whatsapp_messages (contact_id, direction, message_text, media_url, sent_at, wamid, status, status_at)
-         values ($1, $2, $3, $4, $5, $6, 'sent', $5)
+        `insert into whatsapp_messages (contact_id, direction, message_text, media_url, sent_at, wamid, status, status_at, sent_by, origin)
+         values ($1, $2, $3, $4, $5, $6, 'sent', $5, $7, $8)
          returning ${SAVED_COLUMNS}`,
-        [base.contact_id, base.direction, base.message_text, base.media_url, base.sent_at, wamid],
+        [base.contact_id, base.direction, base.message_text, base.media_url, base.sent_at, wamid, row.sent_by, row.origin],
       );
       return { error: null, message };
     } catch (err) {
-      // The webhook already saved this message (an echo arrived first): nothing to add.
-      if (isUniqueViolation(err)) return { error: null };
+      // The webhook already saved this message (an echo arrived first): only
+      // record who sent it.
+      if (isUniqueViolation(err)) {
+        await db
+          .execute("update whatsapp_messages set sent_by = $2, origin = $3 where wamid = $1 and origin is null", [
+            wamid,
+            row.sent_by,
+            row.origin,
+          ])
+          .catch(() => undefined);
+        return { error: null };
+      }
       return { error: { message: errorMessage(err) } };
     }
   }
 
   try {
     const message = await db.one<SavedMessage>(
-      `insert into whatsapp_messages (contact_id, direction, message_text, media_url, sent_at)
-       values ($1, $2, $3, $4, $5)
+      `insert into whatsapp_messages (contact_id, direction, message_text, media_url, sent_at, sent_by, origin)
+       values ($1, $2, $3, $4, $5, $6, $7)
        returning ${SAVED_COLUMNS}`,
-      [base.contact_id, base.direction, base.message_text, base.media_url, base.sent_at],
+      [base.contact_id, base.direction, base.message_text, base.media_url, base.sent_at, row.sent_by, row.origin],
     );
     return { error: null, message };
   } catch (err) {

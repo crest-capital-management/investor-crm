@@ -1,5 +1,6 @@
 "use client";
 
+import { AddedBy } from "@/components/added-by";
 import { useState, type FormEvent } from "react";
 import { Check, Loader2, Sparkles } from "lucide-react";
 
@@ -263,7 +264,21 @@ export function FollowUpsSection({
                       )}
                     </div>
                     <p className="whitespace-pre-wrap text-sm text-muted-foreground">{followUp.message}</p>
+                    <div className="flex flex-wrap gap-x-3">
+                      <AddedBy
+                        createdBy={followUp.created_by}
+                        name={followUp.created_by_name}
+                        role={followUp.created_by_role}
+                      />
+                      {followUp.is_done && followUp.completed_by_name && (
+                        <span className="text-xs text-muted-foreground">
+                          Done by <span className="font-medium text-foreground/80">{followUp.completed_by_name}</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
+                  {/* Users may delete only follow-ups they added (the action checks again). */}
+                  {(!followUp.is_done || followUp.can_modify !== false) && (
                   <div className="shrink-0">
                     <DropdownMenu>
                       <DropdownMenuIconTrigger label="Follow-up actions" />
@@ -274,12 +289,14 @@ export function FollowUpsSection({
                             <DropdownMenuItem onClick={() => setConfirmingCompleteFollowUp(followUp)}>
                               Mark as Done
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => setDeletingFollowUp(followUp)}
-                              className="text-destructive focus:text-destructive"
-                            >
-                              Delete
-                            </DropdownMenuItem>
+                            {followUp.can_modify !== false && (
+                              <DropdownMenuItem
+                                onClick={() => setDeletingFollowUp(followUp)}
+                                className="text-destructive focus:text-destructive"
+                              >
+                                Delete
+                              </DropdownMenuItem>
+                            )}
                           </>
                         ) : (
                           <DropdownMenuItem
@@ -292,6 +309,7 @@ export function FollowUpsSection({
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
+                  )}
                 </div>
               ))}
             </div>

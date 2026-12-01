@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { logActivitySafe } from "@/lib/activity";
 import { requireActionRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
@@ -57,7 +58,7 @@ async function groupExists(groupId: string) {
 }
 
 export async function addGroup(name: string, contactIds: string[]) {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactIds)) return { error: INVALID_ID_ERROR };
 
@@ -91,29 +92,32 @@ export async function addGroup(name: string, contactIds: string[]) {
   }
 
   // The group and its members are saved together, so an empty or partial group is never left behind.
+  let groupId: string;
   try {
-    await db.tx(async (tx) => {
+    groupId = await db.tx(async (tx) => {
       const group = await tx.one<{ id: string }>(
-        `insert into public.groups (name) values ($1) returning id`,
-        [trimmedName],
+        `insert into public.groups (name, created_by) values ($1, $2) returning id`,
+        [trimmedName, principal.id],
       );
       await tx.execute(
         `insert into public.contact_groups (contact_id, group_id)
          select unnest($1::uuid[]), $2::uuid`,
         [normalizedContactIds, group.id],
       );
+      return group.id;
     });
   } catch {
     return { error: "The group could not be created with those contacts." };
   }
 
+  await logActivitySafe(principal.id, { action: "group.create", entityType: "group", entityId: groupId, contactId: null, details: { name: trimmedName, members: normalizedContactIds.length } });
   revalidatePath("/groups");
   revalidatePath("/contacts");
   return { success: true };
 }
 
 export async function updateGroup(id: string, formData: FormData) {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
@@ -131,13 +135,14 @@ export async function updateGroup(id: string, formData: FormData) {
     return { error: "The group could not be updated." };
   }
 
+  await logActivitySafe(principal.id, { action: "group.update", entityType: "group", entityId: id, contactId: null, details: { name } });
   revalidatePath("/groups");
   revalidatePath("/contacts");
   return { success: true };
 }
 
 export async function deleteGroup(id: string) {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
@@ -150,13 +155,14 @@ export async function deleteGroup(id: string) {
     return { error: "The group could not be deleted." };
   }
 
+  await logActivitySafe(principal.id, { action: "group.delete", entityType: "group", entityId: id, contactId: null });
   revalidatePath("/groups");
   revalidatePath("/contacts");
   return { success: true };
 }
 
 export async function removeContactFromGroup(groupId: string, contactId: string) {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(groupId, contactId)) return { error: INVALID_ID_ERROR };
 
@@ -201,13 +207,14 @@ export async function removeContactFromGroup(groupId: string, contactId: string)
     return { error: "The contact could not be removed from the group." };
   }
 
+  await logActivitySafe(principal.id, { action: "group.members", entityType: "group", entityId: groupId, contactId: contactId, details: { removed: 1 } });
   revalidatePath("/groups");
   revalidatePath("/contacts");
   return { success: true };
 }
 
 export async function removeContactsFromGroup(groupId: string, contactIds: string[]) {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(groupId, contactIds)) return { error: INVALID_ID_ERROR };
 
@@ -266,13 +273,14 @@ export async function removeContactsFromGroup(groupId: string, contactIds: strin
     return { error: "The contacts could not be removed from the group." };
   }
 
+  await logActivitySafe(principal.id, { action: "group.members", entityType: "group", entityId: groupId, contactId: null, details: { removed: memberIds.length, ids: memberIds } });
   revalidatePath("/groups");
   revalidatePath("/contacts");
   return { success: true, removed: memberIds.length };
 }
 
 export async function deleteGroups(ids: string[]) {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(ids)) return { error: INVALID_ID_ERROR };
 
@@ -305,6 +313,7 @@ export async function deleteGroups(ids: string[]) {
     return { error: "The selected groups could not be deleted." };
   }
 
+  await logActivitySafe(principal.id, { action: "group.delete", entityType: "group", entityId: null, contactId: null, details: { count: groupIds.length, ids: groupIds } });
   revalidatePath("/groups");
   revalidatePath("/contacts");
   return { success: true, deleted: groupIds.length };
@@ -391,7 +400,7 @@ export async function searchContactsForNewGroup(search = "") {
 }
 
 export async function addContactsToGroup(groupId: string, contactIds: string[]) {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(groupId, contactIds)) return { error: INVALID_ID_ERROR };
 
@@ -473,6 +482,7 @@ export async function addContactsToGroup(groupId: string, contactIds: string[]) 
     return { error: "The group members could not be refreshed." };
   }
 
+  await logActivitySafe(principal.id, { action: "group.members", entityType: "group", entityId: groupId, contactId: null, details: { added: newContactIds.length } });
   revalidatePath("/groups");
   revalidatePath("/contacts");
   return {

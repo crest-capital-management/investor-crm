@@ -11,6 +11,7 @@ import {
   updateMeetingNote,
   type MeetingNote,
 } from "@/app/contacts/actions";
+import { AddedBy } from "@/components/added-by";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/toast-provider";
 import {
@@ -56,7 +57,14 @@ function NoteHistory({
                 })}
               </p>
               <p className="whitespace-pre-wrap text-sm">{meetingNote.note}</p>
+              <AddedBy
+                createdBy={meetingNote.created_by}
+                name={meetingNote.created_by_name}
+                role={meetingNote.created_by_role}
+              />
             </div>
+            {/* Users may edit or delete only notes they wrote (the action checks again). */}
+            {meetingNote.can_modify !== false && (
             <div className="shrink-0">
               <DropdownMenu>
                 <DropdownMenuIconTrigger label="Meeting note actions" />
@@ -71,6 +79,7 @@ function NoteHistory({
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+            )}
           </div>
         );
       })}

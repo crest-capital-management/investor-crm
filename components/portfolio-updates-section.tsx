@@ -1,5 +1,6 @@
 "use client";
 
+import { AddedBy } from "@/components/added-by";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClipboardPaste, Download, FileText, Loader2, RefreshCw, Trash2, Upload } from "lucide-react";
@@ -365,6 +366,7 @@ export function PortfolioUpdatesSection({
               {selected.title ?? selected.file_name}
               <span className="ml-2 font-normal text-muted-foreground">{formatDate(selected.created_at)}</span>
             </p>
+            <AddedBy createdBy={selected.created_by} name={selected.created_by_name} role={selected.created_by_role} />
           </div>
           <AnalysisPanel update={selected} />
         </div>
@@ -414,16 +416,19 @@ export function PortfolioUpdatesSection({
                   >
                     <RefreshCw className="h-4 w-4" />
                   </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-label="Delete"
-                    disabled={busy !== null}
-                    onClick={() => setDeleting(update)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  {/* Users may delete only updates they added (the action checks again). */}
+                  {update.can_modify !== false && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label="Delete"
+                      disabled={busy !== null}
+                      onClick={() => setDeleting(update)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
                 </div>
               </li>
             ))}

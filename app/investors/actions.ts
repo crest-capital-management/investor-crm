@@ -1,6 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivity } from "@/lib/activity";
+import { canModifyOwn, NOT_YOURS_ERROR, withCanModify, type Attribution } from "@/lib/attribution";
+import { FOLLOW_UP_COLUMNS } from "@/lib/detail-columns";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
@@ -8,13 +11,15 @@ import { generateFollowUpSuggestion } from "@/lib/contact-ai";
 import { todayAsISODate } from "@/lib/format";
 import { isValidDate, hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
 
-export type FollowUp = {
+export type FollowUp = Attribution & {
   id: string;
   due_date: string;
   message: string;
   is_done: boolean;
   created_at: string;
+  completed_by_name?: string | null;
 };
+
 
 /** Pages that show a contact's follow-ups. */
 function revalidateFollowUpPages(contactId: string) {
@@ -35,12 +40,18 @@ async function findContact(contactId: string) {
   }
 }
 
-type FollowUpCheck = { id: string; contact_id: string | null; message: string | null; is_done: boolean | null };
+type FollowUpCheck = {
+  id: string;
+  contact_id: string | null;
+  message: string | null;
+  is_done: boolean | null;
+  created_by: string | null;
+};
 
 async function findFollowUp(followUpId: string) {
   try {
     return await db.maybeOne<FollowUpCheck>(
-      `select id, contact_id, message, is_done from public.follow_ups where id = $1`,
+      `select id, contact_id, message, is_done, created_by from public.follow_ups where id = $1`,
       [followUpId],
     );
   } catch {
@@ -49,7 +60,7 @@ async function findFollowUp(followUpId: string) {
 }
 
 export async function getFollowUps(contactId: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -59,17 +70,17 @@ export async function getFollowUps(contactId: string) {
   let followUps: FollowUp[];
   try {
     followUps = await db.query<FollowUp>(
-      `select id, due_date, message, is_done, created_at
-       from public.follow_ups
-       where contact_id = $1 and deleted_at is null
-       order by is_done asc, due_date asc, created_at asc`,
+      `select ${FOLLOW_UP_COLUMNS}
+       from public.follow_ups f
+       where f.contact_id = $1 and f.deleted_at is null
+       order by f.is_done asc, f.due_date asc, f.created_at asc`,
       [normalizedContactId],
     );
   } catch {
     return { error: "Follow-ups could not be loaded." };
   }
 
-  return { followUps };
+  return { followUps: withCanModify(followUps, principal) };
 }
 
 export type SuggestFollowUpResult =
@@ -150,7 +161,7 @@ export async function addFollowUp(
   dueDate: string,
   message: string,
 ) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -169,10 +180,18 @@ export async function addFollowUp(
   if (!contact) return { error: "The contact could not be found." };
 
   try {
-    await db.execute(
-      `insert into public.follow_ups (contact_id, due_date, message, is_done) values ($1, $2, $3, false)`,
-      [normalizedContactId, normalizedDueDate, encryptField(normalizedMessage)],
-    );
+    await db.tx(async (tx) => {
+      const { id } = await tx.one<{ id: string }>(
+        `insert into public.follow_ups (contact_id, due_date, message, is_done, created_by)
+         values ($1, $2, $3, false, $4) returning id`,
+        [normalizedContactId, normalizedDueDate, encryptField(normalizedMessage), principal.id],
+      );
+      await logActivity(
+        principal.id,
+        { action: "follow_up.create", entityType: "follow_up", entityId: id, contactId: normalizedContactId, details: { dueDate: normalizedDueDate } },
+        tx,
+      );
+    });
   } catch {
     return { error: "The follow-up could not be saved." };
   }
@@ -182,7 +201,7 @@ export async function addFollowUp(
 }
 
 export async function markFollowUpAsDone(followUpId: string, contactId: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(followUpId, contactId)) return { error: INVALID_ID_ERROR };
 
@@ -213,15 +232,20 @@ export async function markFollowUpAsDone(followUpId: string, contactId: string) 
   try {
     recorded = await db.tx(async (tx) => {
       await tx.execute(
-        `insert into public.interactions (contact_id, type, note) values ($1, 'follow_up', $2)`,
-        [normalizedContactId, encryptField(followUp.message)],
+        `insert into public.interactions (contact_id, type, note, created_by) values ($1, 'follow_up', $2, $3)`,
+        [normalizedContactId, encryptField(followUp.message), principal.id],
       );
       // Conditional on is_done = false to avoid a race with another completion.
       const updated = await tx.execute(
-        `update public.follow_ups set is_done = true where id = $1 and is_done = false`,
-        [normalizedFollowUpId],
+        `update public.follow_ups set is_done = true, completed_by = $2 where id = $1 and is_done = false`,
+        [normalizedFollowUpId, principal.id],
       );
       if (updated === 0) throw new Error("Follow-up was already completed.");
+      await logActivity(
+        principal.id,
+        { action: "follow_up.complete", entityType: "follow_up", entityId: normalizedFollowUpId, contactId: normalizedContactId },
+        tx,
+      );
       return true;
     });
   } catch {
@@ -239,7 +263,7 @@ export async function editFollowUp(
   dueDate: string,
   message: string,
 ) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(followUpId, contactId)) return { error: INVALID_ID_ERROR };
 
@@ -270,10 +294,17 @@ export async function editFollowUp(
   }
 
   try {
-    await db.execute(
-      `update public.follow_ups set due_date = $1, message = $2 where id = $3 and is_done = false`,
-      [normalizedDueDate, encryptField(normalizedMessage), normalizedFollowUpId],
-    );
+    await db.tx(async (tx) => {
+      await tx.execute(
+        `update public.follow_ups set due_date = $1, message = $2 where id = $3 and is_done = false`,
+        [normalizedDueDate, encryptField(normalizedMessage), normalizedFollowUpId],
+      );
+      await logActivity(
+        principal.id,
+        { action: "follow_up.update", entityType: "follow_up", entityId: normalizedFollowUpId, contactId: normalizedContactId, details: { dueDate: normalizedDueDate } },
+        tx,
+      );
+    });
   } catch {
     return { error: "The follow-up could not be updated." };
   }
@@ -283,7 +314,7 @@ export async function editFollowUp(
 }
 
 export async function deleteFollowUp(followUpId: string, contactId: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(followUpId, contactId)) return { error: INVALID_ID_ERROR };
 
@@ -302,15 +333,24 @@ export async function deleteFollowUp(followUpId: string, contactId: string) {
   if (followUp.contact_id !== normalizedContactId) {
     return { error: "Follow-up does not belong to this investor." };
   }
+  // Users may delete only follow-ups they added; admins and super admins any.
+  if (!canModifyOwn(principal, followUp.created_by)) return { error: NOT_YOURS_ERROR };
   if (followUp.is_done) {
     return { error: "This follow-up is completed and must be deleted using the completed follow-up deletion flow." };
   }
 
   try {
-    await db.execute(
-      `update public.follow_ups set deleted_at = $1 where id = $2 and is_done = false`,
-      [new Date().toISOString(), normalizedFollowUpId],
-    );
+    await db.tx(async (tx) => {
+      await tx.execute(
+        `update public.follow_ups set deleted_at = $1 where id = $2 and is_done = false`,
+        [new Date().toISOString(), normalizedFollowUpId],
+      );
+      await logActivity(
+        principal.id,
+        { action: "follow_up.delete", entityType: "follow_up", entityId: normalizedFollowUpId, contactId: normalizedContactId },
+        tx,
+      );
+    });
   } catch {
     return { error: "The follow-up could not be deleted." };
   }
@@ -320,7 +360,7 @@ export async function deleteFollowUp(followUpId: string, contactId: string) {
 }
 
 export async function deleteCompletedFollowUp(followUpId: string, contactId: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(followUpId, contactId)) return { error: INVALID_ID_ERROR };
 
@@ -339,6 +379,8 @@ export async function deleteCompletedFollowUp(followUpId: string, contactId: str
   if (followUp.contact_id !== normalizedContactId) {
     return { error: "Follow-up does not belong to this investor." };
   }
+  // Users may delete only follow-ups they added; admins and super admins any.
+  if (!canModifyOwn(principal, followUp.created_by)) return { error: NOT_YOURS_ERROR };
   if (!followUp.is_done) {
     return { error: "This follow-up is not completed." };
   }
@@ -347,10 +389,17 @@ export async function deleteCompletedFollowUp(followUpId: string, contactId: str
   // because the schema does not link follow_up_id to interaction_id, preventing accidental
   // deletion of other follow_up interactions with identical messages.
   try {
-    await db.execute(
-      `update public.follow_ups set deleted_at = $1 where id = $2 and is_done = true`,
-      [new Date().toISOString(), normalizedFollowUpId],
-    );
+    await db.tx(async (tx) => {
+      await tx.execute(
+        `update public.follow_ups set deleted_at = $1 where id = $2 and is_done = true`,
+        [new Date().toISOString(), normalizedFollowUpId],
+      );
+      await logActivity(
+        principal.id,
+        { action: "follow_up.delete", entityType: "follow_up", entityId: normalizedFollowUpId, contactId: normalizedContactId },
+        tx,
+      );
+    });
   } catch {
     return { error: "The completed follow-up could not be deleted." };
   }

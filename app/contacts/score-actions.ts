@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivitySafe } from "@/lib/activity";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { decryptJson, encryptField } from "@/lib/encryption";
@@ -93,7 +94,7 @@ export async function setManualScore(
   score: number,
   reason: string,
 ): Promise<{ score: ProspectScore } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -117,6 +118,7 @@ export async function setManualScore(
     return { error: "The score could not be saved." };
   }
 
+  await logActivitySafe(principal.id, { action: "contact.score_set", entityType: "contact", entityId: id, contactId: id, details: { score } });
   revalidateContact(id);
   return { score: saved };
 }
@@ -125,7 +127,7 @@ export async function setManualScore(
 export async function clearManualScore(
   contactId: string,
 ): Promise<{ score: ProspectScore } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -143,6 +145,7 @@ export async function clearManualScore(
     return { error: "The override could not be removed." };
   }
 
+  await logActivitySafe(principal.id, { action: "contact.score_set", entityType: "contact", entityId: id, contactId: id, details: { score: null } });
   revalidateContact(id);
   return { score: saved };
 }

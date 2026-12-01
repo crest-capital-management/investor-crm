@@ -43,7 +43,18 @@ export type WhatsAppMessage = {
   status?: "sending" | "sent" | "delivered" | "read" | "failed" | null;
   /** Why WhatsApp couldn't deliver it, when status is "failed". */
   status_error?: string | null;
+  /** Who a message we sent came from (admin hierarchy step 2); null on older messages. */
+  origin?: "user" | "broadcast" | "auto_reply" | "system" | null;
+  sent_by_name?: string | null;
 };
+
+/** "Sent by Rahul", "Broadcast" or "Auto-reply" under a message we sent; nothing for older ones. */
+function senderLabel(message: WhatsAppMessage): string | null {
+  if (message.origin === "broadcast") return "Broadcast";
+  if (message.origin === "auto_reply") return "Auto-reply";
+  if (message.origin === "user") return `Sent by ${message.sent_by_name || "a removed login"}`;
+  return null;
+}
 
 export type WhatsAppHistoryProps = {
   messages: WhatsAppMessage[];
@@ -701,6 +712,9 @@ export function WhatsAppHistory({
                           </div>
                         )}
                         <p className="mt-0.5 flex items-center justify-end gap-1 text-right text-[10px] leading-none">
+                          {!isInbound && senderLabel(message) && (
+                            <span className="mr-1 font-medium opacity-70">{senderLabel(message)} ·</span>
+                          )}
                           <span className="opacity-60">{formatBubbleTime(at)}</span>
                           {!isInbound && <DeliveryTicks status={message.status} />}
                         </p>

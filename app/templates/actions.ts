@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { logActivitySafe } from "@/lib/activity";
 import { requireActionAuth, requireActionRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
@@ -78,7 +79,7 @@ function validateTemplateInput(data: {
 }
 
 export async function createTemplate(data: CreateTemplateInput) {
-  const { error: authError } = await requireActionRole(minRole("templates.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("templates.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -95,22 +96,23 @@ export async function createTemplate(data: CreateTemplateInput) {
   let inserted: { id: string };
   try {
     inserted = await db.one<{ id: string }>(
-      `insert into public.templates (name, category, body_text, variables, meta_template_id, approved_at)
-       values ($1, $2, $3, $4::jsonb, null, null)
+      `insert into public.templates (name, category, body_text, variables, meta_template_id, approved_at, created_by)
+       values ($1, $2, $3, $4::jsonb, null, null, $5)
        returning id`,
-      [normalizedName, data.category, normalizedBody, JSON.stringify(variables)],
+      [normalizedName, data.category, normalizedBody, JSON.stringify(variables), principal.id],
     );
   } catch (error) {
     console.error("Failed to create template.", error instanceof Error ? error.message : error);
     return { error: "Failed to create template." };
   }
 
+  await logActivitySafe(principal.id, { action: "template.create", entityType: "template", entityId: inserted.id, contactId: null, details: { name: normalizedName } });
   revalidatePath("/templates");
   return { success: true, id: inserted.id };
 }
 
 export async function updateTemplate(id: string, data: UpdateTemplateInput) {
-  const { error: authError } = await requireActionRole(minRole("templates.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("templates.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -164,13 +166,14 @@ export async function updateTemplate(id: string, data: UpdateTemplateInput) {
     return { error: "Failed to update template." };
   }
 
+  await logActivitySafe(principal.id, { action: "template.update", entityType: "template", entityId: id, contactId: null });
   revalidatePath("/templates");
   revalidatePath(`/templates/${id}`);
   return { success: true };
 }
 
 export async function deleteTemplate(id: string) {
-  const { error: authError } = await requireActionRole(minRole("templates.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("templates.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -187,6 +190,7 @@ export async function deleteTemplate(id: string) {
     return { error: "Failed to delete template." };
   }
 
+  await logActivitySafe(principal.id, { action: "template.delete", entityType: "template", entityId: id, contactId: null });
   revalidatePath("/templates");
   return { success: true };
 }
@@ -249,7 +253,7 @@ export interface SyncMetaTemplatesResult {
  * refreshes text, category and approval status.
  */
 export async function syncMetaTemplates(): Promise<SyncMetaTemplatesResult> {
-  const { error: authError } = await requireActionRole(minRole("templates.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("templates.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -386,6 +390,7 @@ export async function syncMetaTemplates(): Promise<SyncMetaTemplatesResult> {
     removed.push(...gone.map((row) => row.name));
   }
 
+  await logActivitySafe(principal.id, { action: "template.sync", entityType: "template", entityId: null, contactId: null, details: { imported, approved, skipped, removed } });
   revalidatePath("/templates");
   revalidatePath("/broadcasts/new");
   return { success: true, imported, approved, skipped, removed };

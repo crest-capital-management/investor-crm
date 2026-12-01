@@ -15,6 +15,8 @@ import { ContactInfoCard } from "@/components/contact-detail-sections/contact-in
 import { FollowUpsSection } from "@/components/contact-detail-sections/follow-ups-section";
 import { MeetingNotesSection } from "@/components/contact-detail-sections/meeting-notes-section";
 import { ContactChat } from "@/components/contact-detail-sections/contact-chat";
+import { ContactHistoryCard } from "@/components/contact-detail-sections/contact-history-card";
+import type { ContactHistoryEntry } from "@/lib/contact-queries";
 import { EMPTY_PROSPECT_SCORE, type ProspectScore } from "@/lib/prospect-score-types";
 import type { PortfolioUpdate } from "@/lib/portfolio-types";
 import type { ContactSection } from "@/lib/section-filter";
@@ -40,6 +42,8 @@ type ContactDetailProps = {
   prospectScoreError?: string | null;
   /** The contact's section and the sections to choose from (null before sections are set up). */
   section?: { sectionId: string | null; sections: ContactSection[] } | null;
+  /** Who did what on this contact (admins and super admins only). */
+  history?: ContactHistoryEntry[] | null;
 };
 
 /**
@@ -65,6 +69,7 @@ export function ContactDetail({
   initialProspectScore = EMPTY_PROSPECT_SCORE,
   prospectScoreError = null,
   section = null,
+  history = null,
 }: ContactDetailProps) {
   const isInvestor = variant === "investor";
 
@@ -95,6 +100,8 @@ export function ContactDetail({
           <ContactInfoCard contact={contact} isInvestor={isInvestor} section={section} />
 
           <ProspectScoreSection contactId={contact.id} initialScore={initialProspectScore} error={prospectScoreError} />
+
+          {history && <ContactHistoryCard history={history} />}
         </div>
         <div className="min-w-0 space-y-4">
           <FollowUpsSection
