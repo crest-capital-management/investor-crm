@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { requireAuth } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { TemplateEditor } from "@/components/template-editor";
 
 export const metadata: Metadata = {
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function NewTemplatePage() {
-  await requireAuth();
+  await requireRole(minRole("templates.manage"));
 
   return (
     <div className="flex min-h-0 flex-col p-4 sm:p-6 lg:p-8">

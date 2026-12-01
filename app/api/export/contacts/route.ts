@@ -4,7 +4,8 @@ import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
 import { sortByName } from "@/lib/pii";
 import { logActivitySafe } from "@/lib/activity";
-import { getOwnerSessionId } from "@/lib/auth";
+import { getPrincipalWithRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { csvCell } from "@/lib/csv";
 import { CONTACT_GROUPS_COLUMN } from "@/lib/contact-queries";
 
@@ -132,7 +133,7 @@ async function respond(userId: string, ids: string[] | null, format: "csv" | "xl
 
 /** All contacts as a CSV (the Settings download link). */
 export async function GET() {
-  const userId = await getOwnerSessionId();
+  const userId = (await getPrincipalWithRole(minRole("contacts.export")))?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   return respond(userId, null, "csv", "");
 }
@@ -143,7 +144,7 @@ export async function GET() {
  * "ids" it exports every active contact.
  */
 export async function POST(request: Request) {
-  const userId = await getOwnerSessionId();
+  const userId = (await getPrincipalWithRole(minRole("contacts.export")))?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   let body: { ids?: unknown; format?: unknown; label?: unknown };

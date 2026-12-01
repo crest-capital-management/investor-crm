@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireAuthFast } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import type { BroadcastData } from "@/app/broadcasts/actions";
 import { BroadcastsTable } from "@/components/broadcasts-table";
@@ -19,7 +20,7 @@ export default async function BroadcastsPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const requestedPage = parsePage((await searchParams).page);
-  await requireAuthFast();
+  await requireRole(minRole("broadcasts.manage"));
 
   let broadcasts: BroadcastData[];
   let totalCount: number;

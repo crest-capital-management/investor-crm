@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivitySafe } from "@/lib/activity";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { confirmPassword } from "@/lib/reauth";
 import { STORED_BACKUP_NAME, UPLOADED_BACKUP_NAME, saveDailyBackup, saveSafetyBackup } from "@/lib/backup";
 import { RESTORE_TABLES, currentCounts, parseBackupFile, replaceAllData } from "@/lib/restore";
@@ -24,7 +25,7 @@ export interface StoredBackup {
 
 /** Saved backups, newest first. */
 export async function listStoredBackups(): Promise<{ backups?: StoredBackup[]; error?: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("backup.manage"));
   if (authError) return { error: "Unauthorized" };
 
   let files;
@@ -56,7 +57,7 @@ export async function listStoredBackups(): Promise<{ backups?: StoredBackup[]; e
 
 /** A download link for one backup, valid for one minute. */
 export async function getBackupDownloadUrl(name: string): Promise<{ url?: string; error?: string }> {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("backup.manage"));
   if (authError) return { error: "Unauthorized" };
   if (!STORED_BACKUP_NAME.test(name)) {
     return { error: "Unknown backup." };
@@ -73,7 +74,7 @@ export async function getBackupDownloadUrl(name: string): Promise<{ url?: string
 
 /** Takes a backup now (same as the nightly one). */
 export async function backUpNow(): Promise<{ success?: boolean; error?: string }> {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("backup.manage"));
   if (authError) return { error: "Unauthorized" };
   try {
     const saved = await saveDailyBackup();
@@ -111,7 +112,7 @@ async function readBackup(name: string) {
 
 /** Reads a backup and shows what a restore would do. Changes nothing. */
 export async function previewRestore(name: string): Promise<{ preview?: RestorePreview; error?: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("backup.manage"));
   if (authError) return { error: "Unauthorized" };
   if (!isRestorableName(name)) return { error: "Unknown backup." };
 
@@ -155,7 +156,7 @@ export async function restoreFromBackup(
   confirmation: string,
   password: string,
 ): Promise<{ counts?: Record<string, number>; safetyBackup?: string; error?: string }> {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("backup.manage"));
   if (authError) return { error: "Unauthorized" };
   if (!isRestorableName(name)) return { error: "Unknown backup." };
   if (confirmation.trim() !== "RESTORE") return { error: 'Type RESTORE to confirm.' };

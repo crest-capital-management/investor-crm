@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { db, type Queryable } from "@/lib/db";
 import { blindIndex, encryptField, encryptJson } from "@/lib/encryption";
 import { clientIpFromForwardedFor } from "@/lib/login-rate-limit";
+import { currentRole } from "@/lib/session";
 
 /**
  * The activity log (TSK-38 package 8; azure/migrations/007_activity_log.sql):
@@ -22,6 +23,7 @@ export const ACTIVITY_ACTIONS = [
   // Signing in and out
   "auth.login",
   "auth.login_failed",
+  "auth.login_blocked",
   "auth.code_sent",
   "auth.logout",
   "auth.password_changed",
@@ -94,12 +96,15 @@ export function requestInfoFromHeaders(raw: Record<string, unknown> | undefined)
  */
 export async function logActivity(actorId: string | null, entry: ActivityEntry, q: Queryable = db): Promise<void> {
   const request = entry.request ?? (await currentRequestInfo());
+  // The role at the time, so history stays right after a role change.
+  const actorRole = actorId ? await currentRole(actorId) : null;
   await q.execute(
     `insert into public.activity_log
-       (actor_id, action, entity_type, entity_id, contact_id, outcome, details, ip_hash, ip, user_agent)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+       (actor_id, actor_role, action, entity_type, entity_id, contact_id, outcome, details, ip_hash, ip, user_agent)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       actorId,
+      actorRole,
       entry.action,
       entry.entityType ?? null,
       entry.entityId ?? null,

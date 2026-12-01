@@ -1,6 +1,7 @@
 "use server";
 
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { runReminderDispatch } from "@/lib/follow-up-reminders";
 
 /**
@@ -10,7 +11,7 @@ import { runReminderDispatch } from "@/lib/follow-up-reminders";
  * scheduler call (the server's cron job, 10:00 AM IST).
  */
 export async function sendTestFollowUpReminder() {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("settings.manage"));
   if (authError) return { error: "Unauthorized" };
 
   const summary = await runReminderDispatch({ ignoreEnabledSwitch: true });

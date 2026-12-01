@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { startOfWeek, subWeeks, addDays, format } from "date-fns";
 import { requireAuth } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { getUserDisplayName } from "@/lib/user";
 import { cn } from "@/lib/utils";
 import {
@@ -137,7 +138,7 @@ function formatBannerDate(d: Date): string {
 }
 
 export default async function DashboardPage() {
-  const { user } = await requireAuth();
+  const { user, principal } = await requireAuth();
   const now = new Date();
   const displayName = getUserDisplayName(user);
   const greeting = getGreeting(displayName, now);
@@ -425,7 +426,7 @@ export default async function DashboardPage() {
           >
             View All Investors
           </Link>
-          <SendTestReminderButton />
+          {can(principal.role, "settings.manage") && <SendTestReminderButton />}
         </div>
       </div>
 

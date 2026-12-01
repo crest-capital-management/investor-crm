@@ -3,13 +3,13 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import { logActivitySafe, requestInfoFromHeaders } from "@/lib/activity";
 import { db } from "@/lib/db";
 import { checkLoginCode, EMAIL_CODE_AMR, emailCodeLoginDisabled } from "@/lib/login-codes";
-import { checkLoginPassword } from "@/lib/login-password";
+import { checkLoginPassword, DISABLED_MESSAGE } from "@/lib/login-password";
 import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from "@/lib/login-rate-limit";
 
 /** Sessions last a week, then the owner signs in again. */
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
-type UserRow = { id: string; email: string; name: string | null; password_updated_at: string };
+type UserRow = { id: string; email: string; name: string | null; password_updated_at: string; status: string };
 
 /**
  * Signing in has two steps (TSK-38 package 7b): app/login/actions.ts
@@ -49,7 +49,7 @@ export const authOptions: NextAuthOptions = {
           }
           const account = result.userId
             ? await db.maybeOne<UserRow>(
-                "select id, email, name, password_updated_at from public.crm_users where id = $1",
+                "select id, email, name, password_updated_at, status from public.crm_users where id = $1",
                 [result.userId],
               )
             : null;
@@ -75,6 +75,17 @@ export const authOptions: NextAuthOptions = {
               request,
             });
             throw new Error(result.error);
+          }
+          // Switched off between the password and the code step.
+          if (account && account.status !== "active") {
+            await logActivitySafe(null, {
+              action: "auth.login_blocked",
+              outcome: "denied",
+              entityType: "user",
+              entityId: account.id,
+              request,
+            });
+            throw new Error(DISABLED_MESSAGE);
           }
           // Password and code both right: a complete sign-in, so earlier wrong
           // passwords and codes from this address are forgotten.

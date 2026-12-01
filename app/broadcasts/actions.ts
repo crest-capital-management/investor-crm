@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivitySafe } from "@/lib/activity";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import {
@@ -190,7 +191,7 @@ export async function prepareBroadcastHeaderUpload(
   mimeType: string,
   size: number,
 ): Promise<{ path: string; uploadUrl: string } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(templateId)) return { error: INVALID_ID_ERROR };
 
@@ -215,7 +216,7 @@ export async function prepareBroadcastHeaderUpload(
 }
 
 export async function createBroadcastDraft(data: CreateBroadcastDraftInput) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -270,7 +271,7 @@ export async function createBroadcastDraft(data: CreateBroadcastDraftInput) {
 export async function createScheduledBroadcast(
   data: CreateScheduledBroadcastInput
 ) {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -351,7 +352,7 @@ export async function createScheduledBroadcast(
 }
 
 export async function updateBroadcast(id: string, data: UpdateBroadcastInput) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -501,7 +502,7 @@ export async function updateBroadcast(id: string, data: UpdateBroadcastInput) {
 }
 
 export async function deleteBroadcast(id: string) {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -535,7 +536,7 @@ export async function deleteBroadcast(id: string) {
 }
 
 export async function deleteBroadcasts(ids: string[]) {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -575,7 +576,7 @@ export async function deleteBroadcasts(ids: string[]) {
  * sendBroadcastNow, call it again while the result says `done: false`.
  */
 export async function retryFailedBroadcast(broadcastId: string): Promise<SendBroadcastResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -595,7 +596,7 @@ export async function retryFailedBroadcast(broadcastId: string): Promise<SendBro
 export async function sendBroadcastNow(
   broadcastId: string
 ): Promise<SendBroadcastResult> {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }

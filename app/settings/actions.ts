@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivitySafe } from "@/lib/activity";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import type { AppSettings } from "@/lib/settings";
@@ -10,7 +11,7 @@ import type { AppSettings } from "@/lib/settings";
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function saveAppSettings(settings: AppSettings) {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("settings.manage"));
   if (authError) return { error: "Unauthorized" };
 
   const reminderEmailTo = settings.reminderEmailTo?.trim() || null;

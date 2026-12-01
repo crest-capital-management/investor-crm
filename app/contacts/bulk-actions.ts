@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 
 import { logActivitySafe } from "@/lib/activity";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { emailHash, tagColumns } from "@/lib/pii";
@@ -27,7 +28,7 @@ export async function bulkChangeTags(
   mode: BulkTagMode,
   tag: string,
 ): Promise<{ success: true; updated: number } | { error: string }> {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("contacts.bulk_edit"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(ids)) return { error: INVALID_ID_ERROR };
 
@@ -299,7 +300,7 @@ export async function previewContactUpdate(
   rows: ContactUpdateRow[],
   tagMode: TagUpdateMode,
 ): Promise<{ preview: ContactUpdatePreview } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("contacts.import"));
   if (authError) return { error: "Unauthorized" };
   if (!Array.isArray(rows) || rows.length === 0) return { error: "The file has no rows." };
   if (rows.length > 20000) return { error: "That file is too large. Please split it into smaller files." };
@@ -314,7 +315,7 @@ export async function applyContactUpdate(
   rows: ContactUpdateRow[],
   tagMode: TagUpdateMode,
 ): Promise<{ success: true; updated: number; preview: ContactUpdatePreview } | { error: string }> {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("contacts.import"));
   if (authError) return { error: "Unauthorized" };
   if (!Array.isArray(rows) || rows.length === 0) return { error: "The file has no rows." };
   if (rows.length > 20000) return { error: "That file is too large. Please split it into smaller files." };

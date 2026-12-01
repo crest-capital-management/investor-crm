@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { buildCrmBackup, encodeBackupFile } from "@/lib/backup";
 import { logActivitySafe } from "@/lib/activity";
-import { getOwnerSessionId } from "@/lib/auth";
+import { getPrincipalWithRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
  * outside the CRM: node azure/decrypt-backup.mjs <file>.
  */
 export async function GET() {
-  const userId = await getOwnerSessionId();
+  const userId = (await getPrincipalWithRole(minRole("backup.manage")))?.id;
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

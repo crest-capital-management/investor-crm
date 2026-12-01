@@ -4,7 +4,8 @@ import { ArrowLeft } from "lucide-react";
 import { PaginationControls } from "@/components/pagination-controls";
 import { SecurityLogFilters } from "@/components/security-log-filters";
 import { ACTIVITY_ACTIONS } from "@/lib/activity";
-import { requireAuthFast } from "@/lib/auth";
+import { requireRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { decryptJson } from "@/lib/encryption";
 import { getTotalPages, parsePage } from "@/lib/pagination";
@@ -20,6 +21,7 @@ const PAGE_SIZE = 50;
 const ACTION_LABELS: Record<string, string> = {
   "auth.login": "Signed in",
   "auth.login_failed": "Sign-in refused",
+  "auth.login_blocked": "Sign-in refused (login switched off)",
   "auth.code_sent": "Sign-in code emailed",
   "auth.logout": "Signed out",
   "auth.password_changed": "Password changed",
@@ -97,23 +99,59 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
-/** The details as "key: value" pairs. A value that can't be read is shown as such, never breaks the page. */
-function describeDetails(details: string | null): string {
-  if (!details) return "";
+type Details = Record<string, unknown> | "unreadable" | null;
+
+/** The stored details (decrypted JSON). A value that can't be read never breaks the page. */
+function readDetails(details: string | null): Details {
+  if (!details) return null;
   try {
     const parsed = decryptJson<Record<string, unknown>>(details);
-    if (!parsed || typeof parsed !== "object") return "";
-    return Object.entries(parsed)
-      .map(([key, value]) => `${key}: ${formatValue(value)}`)
-      .join(" · ");
+    return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
-    return "(details could not be read)";
+    return "unreadable";
   }
+}
+
+/**
+ * The details as "key: value" pairs. Contact ids are left out (shown as names);
+ * a section id is shown as the section's name.
+ */
+function describeDetails(details: Details, sections: Map<string, string>): string {
+  if (details === "unreadable") return "(details could not be read)";
+  if (!details) return "";
+  return Object.entries(details)
+    .filter(([key]) => key !== "ids" || !Array.isArray(details.ids))
+    .map(([key, value]) => {
+      if (key === "sectionId") {
+        const name = typeof value === "string" ? sections.get(value) : null;
+        return `section: ${value === null ? "no section" : (name ?? "a removed section")}`;
+      }
+      return `${key}: ${formatValue(value)}`;
+    })
+    .join(" · ");
+}
+
+/** The contacts an entry is about: its own contact, or the ids of a bulk change. */
+function contactIdsOf(row: { contact_id: string | null; action: string }, details: Details): string[] {
+  if (row.contact_id) return [row.contact_id];
+  if (row.action.startsWith("contact.") && details && details !== "unreadable" && Array.isArray(details.ids)) {
+    return details.ids.filter((id): id is string => typeof id === "string" && isUuid(id));
+  }
+  return [];
+}
+
+const MAX_CONTACT_NAMES = 5;
+
+/** The address a request came from. "::1" / 127.0.0.1 is the same computer (local testing). */
+function describeIp(ip: string | null): string {
+  if (!ip) return "—";
+  if (ip === "::1" || ip === "127.0.0.1" || ip === "::ffff:127.0.0.1") return "This computer";
+  return ip;
 }
 
 export default async function SecurityLogPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const query = await searchParams;
-  await requireAuthFast();
+  await requireRole(minRole("security_log.view"));
 
   const event = GROUPS.some((g) => g.value === query.event) || ACTIVITY_ACTIONS.includes(query.event as never)
     ? query.event!
@@ -152,6 +190,9 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
   let totalCount: number;
   let page: number;
   let people: Array<{ id: string; name: string | null; email: string }>;
+  // Names of the contacts the entries are about; a deleted contact has no page to open.
+  const contacts = new Map<string, { name: string | null; deleted: boolean }>();
+  const sections = new Map<string, string>();
   try {
     totalCount = (await db.one<{ n: number }>(`select count(*)::int as n from public.activity_log l ${whereSql}`, params)).n;
     page = Math.min(parsePage(query.page), getTotalPages(totalCount, PAGE_SIZE));
@@ -169,6 +210,21 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
       pageParams,
     );
     people = await db.query("select id, name, email from public.crm_users order by email");
+    for (const section of await db.query<{ id: string; name: string }>("select id, name from public.contact_sections")) {
+      sections.set(section.id, section.name);
+    }
+    // Only the names shown are fetched: a bulk change can carry thousands of
+    // ids, of which each row shows MAX_CONTACT_NAMES (the rest as "and N more").
+    const ids = [
+      ...new Set(rows.flatMap((row) => contactIdsOf(row, readDetails(row.details)).slice(0, MAX_CONTACT_NAMES))),
+    ];
+    if (ids.length) {
+      const found = await db.query<{ id: string; name: string | null; deleted_at: string | null }>(
+        "select id, name, deleted_at from public.contacts where id = any($1::uuid[])",
+        [ids],
+      );
+      for (const c of found) contacts.set(c.id, { name: c.name, deleted: c.deleted_at !== null });
+    }
   } catch (err) {
     console.error("[security log] could not load:", err instanceof Error ? err.message : err);
     return (
@@ -214,7 +270,9 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
               <th className="px-3 py-2 font-medium">Who</th>
               <th className="px-3 py-2 font-medium">What</th>
               <th className="px-3 py-2 font-medium">Details</th>
-              <th className="px-3 py-2 font-medium">From</th>
+              <th className="px-3 py-2 font-medium" title="The internet (IP) address the request came from">
+                IP address
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -231,7 +289,9 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
               else if (row.user_agent?.startsWith("script:")) who = `Server script (${row.user_agent.slice(8).trim()})`;
               else if (row.action === "backup.create") who = "Nightly job";
               else if (row.action.startsWith("auth.")) who = "Not signed in";
-              const details = describeDetails(row.details);
+              const parsed = readDetails(row.details);
+              const details = describeDetails(parsed, sections);
+              const contactIds = contactIdsOf(row, parsed);
               const about = row.entity_type === "user" && row.target_email && row.actor_id !== row.entity_id
                 ? `Account: ${row.target_email}`
                 : "";
@@ -248,17 +308,30 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
                     )}
                   </td>
                   <td className="max-w-[420px] px-3 py-2 text-xs text-muted-foreground break-words">
-                    {[about, details].filter(Boolean).join(" · ") || "—"}
-                    {row.contact_id && (
-                      <>
-                        {" "}
-                        <Link href={`/contacts/${row.contact_id}`} className="underline underline-offset-2">
-                          Open contact
-                        </Link>
-                      </>
+                    {[about, details].filter(Boolean).join(" · ") || (contactIds.length ? "" : "—")}
+                    {contactIds.length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
+                        {contactIds.slice(0, MAX_CONTACT_NAMES).map((id) => {
+                          const contact = contacts.get(id);
+                          const name = contact?.name || "Unnamed contact";
+                          if (!contact) return <span key={id}>(contact no longer in the CRM)</span>;
+                          return contact.deleted ? (
+                            <span key={id} title="This contact was deleted, so it has no page to open.">
+                              {name} <span className="text-destructive">(deleted)</span>
+                            </span>
+                          ) : (
+                            <Link key={id} href={`/contacts/${id}`} className="underline underline-offset-2">
+                              {name}
+                            </Link>
+                          );
+                        })}
+                        {contactIds.length > MAX_CONTACT_NAMES && (
+                          <span>and {contactIds.length - MAX_CONTACT_NAMES} more</span>
+                        )}
+                      </div>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{row.ip ?? "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{describeIp(row.ip)}</td>
                 </tr>
               );
             })}

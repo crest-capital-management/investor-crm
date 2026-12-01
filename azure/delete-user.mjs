@@ -2,7 +2,8 @@
 // Run it yourself in a terminal:  node azure/delete-user.mjs   (add --local for the local test copy)
 // It lists the logins, asks which email to remove and asks you to type the
 // database name to confirm. CRM data (contacts, notes, messages, ...) is not
-// tied to logins and is not touched. Refuses to remove the last login.
+// tied to logins and is not touched. Refuses to remove the last login or the
+// last super admin.
 // Once package 7a is live, the person's open sessions end within about 10
 // seconds (lib/session.ts); before that, an open session lasts until it expires.
 // The removal is recorded in the activity log (user.delete, account id only).
@@ -40,6 +41,20 @@ run(async () => {
     const email = (await ask("\nEmail of the login to remove: ")).toLowerCase();
     if (!rows.some((row) => row.email === email)) throw new Error(`There is no login with the email "${email}".`);
     if (rows.length <= 1) throw new Error("This is the only login; removing it would lock everyone out.");
+    // There must always be an active super admin (migration 008 adds roles).
+    const roles = await client.query(
+      "select 1 from information_schema.columns where table_schema = 'public' and table_name = 'crm_users' and column_name = 'role'",
+    );
+    if (roles.rowCount > 0) {
+      const { rows: others } = await client.query(
+        "select 1 from public.crm_users where role = 'super_admin' and status = 'active' and email <> $1",
+        [email],
+      );
+      const { rows: target } = await client.query("select role from public.crm_users where email = $1", [email]);
+      if (target[0]?.role === "super_admin" && others.length === 0) {
+        throw new Error("This is the last super admin; make another login a super admin first.");
+      }
+    }
 
     const typed = await ask(`\nAbout to remove the login ${email} from ${label}.\nType the database name (${database}) to continue: `);
     if (typed !== database) throw new Error("Cancelled: the name did not match.");

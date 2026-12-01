@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 
 import { logActivitySafe } from "@/lib/activity";
-import { requireActionAuth } from "@/lib/auth";
+import { requireActionRole } from "@/lib/auth";
+import { minRole } from "@/lib/permissions";
 import { db, isUniqueViolation } from "@/lib/db";
 import { isUuid } from "@/lib/validate";
 
@@ -32,7 +33,7 @@ function failure(err: unknown, fallback: string): { error: string } {
 
 /** Adds a section at the end of the tab row. */
 export async function createSection(name: string): Promise<Result> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("sections.manage"));
   if (authError) return { error: "Unauthorized" };
   const clean = cleanName(name);
   if (typeof clean !== "string") return clean;
@@ -51,7 +52,7 @@ export async function createSection(name: string): Promise<Result> {
 }
 
 export async function renameSection(id: string, name: string): Promise<Result> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("sections.manage"));
   if (authError) return { error: "Unauthorized" };
   if (!isUuid(id)) return { error: "Unknown section." };
   const clean = cleanName(name);
@@ -69,7 +70,7 @@ export async function renameSection(id: string, name: string): Promise<Result> {
 
 /** Deletes a section that has no contacts (deleted contacts are moved to "no section"). */
 export async function deleteSection(id: string): Promise<Result> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError } = await requireActionRole(minRole("sections.manage"));
   if (authError) return { error: "Unauthorized" };
   if (!isUuid(id)) return { error: "Unknown section." };
 
@@ -100,7 +101,7 @@ export async function moveContactsToSection(
   contactIds: string[],
   sectionId: string | null,
 ): Promise<{ success: true; updated: number } | { error: string }> {
-  const { error: authError, userId } = await requireActionAuth();
+  const { error: authError, userId } = await requireActionRole(minRole("contacts.bulk_edit"));
   if (authError) return { error: "Unauthorized" };
   if (sectionId !== null && !isUuid(sectionId)) return { error: "Unknown section." };
 
