@@ -1,9 +1,11 @@
 import { Readable, Transform, pipeline } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { NextResponse } from "next/server";
-import { getOwnerSessionId } from "@/lib/auth";
+import { canSeeContact } from "@/lib/access";
+import { getPrincipal } from "@/lib/auth";
 import {
   MAX_UPLOAD_BYTES,
+  contactIdOfUploadPath,
   PORTFOLIO_BUCKET,
   WHATSAPP_MEDIA_BUCKET,
   isFreshUploadPath,
@@ -19,18 +21,25 @@ const BUCKETS: UploadBucket[] = [WHATSAPP_MEDIA_BUCKET, PORTFOLIO_BUCKET];
  * Receives a file from the browser and writes it to storage, so storage is
  * never opened to the browser. The address comes from prepareWhatsAppMediaUpload
  * / preparePortfolioUpload (which check the file first); here the owner, the
- * address and the size are checked again, and an existing file is never replaced.
+ * address, the contact (the person must be allowed to see it, lib/access.ts) and the
+ * size are checked again, and an existing file is never replaced.
  */
 export async function PUT(request: Request) {
-  if (!(await getOwnerSessionId())) {
+  const principal = await getPrincipal();
+  if (!principal) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const params = new URL(request.url).searchParams;
   const bucket = BUCKETS.find((b) => b === params.get("bucket"));
   const path = params.get("path") ?? "";
-  if (!bucket || !isFreshUploadPath(path)) {
+  const contactId = contactIdOfUploadPath(path);
+  if (!bucket || !contactId || !isFreshUploadPath(path)) {
     return NextResponse.json({ error: "This upload link is not valid any more. Please try again." }, { status: 400 });
+  }
+  // Files go in the contact's folder: only for a contact this person may see.
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) {
+    return NextResponse.json({ error: "The contact could not be found." }, { status: 404 });
   }
 
   const limit = MAX_UPLOAD_BYTES[bucket];

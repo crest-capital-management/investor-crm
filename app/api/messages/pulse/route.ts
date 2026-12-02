@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  * those two parts to tell new messages apart from delivery-status changes.
  */
 export async function GET() {
-  // Checked from the signed session cookie (no database call), since this runs every few seconds per open tab.
+  // The signed session cookie plus the cached session check (lib/session.ts), since this runs every few seconds per open tab.
   const principal = await getPrincipal();
   if (!principal) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
