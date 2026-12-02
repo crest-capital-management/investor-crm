@@ -277,7 +277,7 @@ export function FollowUpsSection({
                       )}
                     </div>
                   </div>
-                  {/* Users may delete only follow-ups they added (the action checks again). */}
+                  {/* Users may edit or delete only follow-ups they added (the actions check again). */}
                   {(!followUp.is_done || followUp.can_modify !== false) && (
                   <div className="shrink-0">
                     <DropdownMenu>
@@ -285,7 +285,9 @@ export function FollowUpsSection({
                       <DropdownMenuContent>
                         {!followUp.is_done ? (
                           <>
-                            <DropdownMenuItem onClick={() => startEditFollowUp(followUp)}>Edit</DropdownMenuItem>
+                            {followUp.can_modify !== false && (
+                              <DropdownMenuItem onClick={() => startEditFollowUp(followUp)}>Edit</DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onClick={() => setConfirmingCompleteFollowUp(followUp)}>
                               Mark as Done
                             </DropdownMenuItem>

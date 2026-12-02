@@ -289,6 +289,8 @@ export async function editFollowUp(
   if (followUp.contact_id !== normalizedContactId) {
     return { error: "Follow-up does not belong to this investor." };
   }
+  // Users may edit only follow-ups they added; admins and super admins any.
+  if (!canModifyOwn(principal, followUp.created_by)) return { error: NOT_YOURS_ERROR };
   if (followUp.is_done) {
     return { error: "Completed follow-ups cannot be edited." };
   }
