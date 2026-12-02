@@ -32,7 +32,7 @@ export async function markConversationRead(contactId: string) {
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId || !isUuid(normalizedContactId)) return { error: CONTACT_NOT_FOUND };
-  if (!(await canSeeContact(principal, normalizedContactId))) return { error: CONTACT_NOT_FOUND };
+  if (!(await canSeeContact(principal, normalizedContactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   try {
     await db.execute("update contacts set last_read_at = $1 where id = $2::uuid", [
