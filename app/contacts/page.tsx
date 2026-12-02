@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { contactScope, groupScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { AddContactDialog } from "@/components/add-contact-dialog";
 import type { ContactRow } from "@/components/contact-details-dialog";
 import { ImportContactsDialog } from "@/components/import-contacts-dialog";
@@ -142,8 +143,12 @@ export default async function ContactsPage({
         </div>
 
         <div className="flex items-center gap-2">
-          <UpdateContactsDialog />
-          <ImportContactsDialog sections={sectionsInfo?.sections} defaultSectionId={defaultSectionId} />
+          {can(principal.role, "contacts.import") && (
+            <>
+              <UpdateContactsDialog />
+              <ImportContactsDialog sections={sectionsInfo?.sections} defaultSectionId={defaultSectionId} />
+            </>
+          )}
           <AddContactDialog sections={sectionsInfo?.sections} defaultSectionId={defaultSectionId} />
         </div>
       </div>

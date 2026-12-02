@@ -16,6 +16,7 @@ import { FollowUpsSection } from "@/components/contact-detail-sections/follow-up
 import { MeetingNotesSection } from "@/components/contact-detail-sections/meeting-notes-section";
 import { ContactChat } from "@/components/contact-detail-sections/contact-chat";
 import { ContactHistoryCard } from "@/components/contact-detail-sections/contact-history-card";
+import { ContactAccessCard } from "@/components/contact-detail-sections/contact-access-card";
 import type { ContactHistoryEntry } from "@/lib/contact-queries";
 import { EMPTY_PROSPECT_SCORE, type ProspectScore } from "@/lib/prospect-score-types";
 import type { PortfolioUpdate } from "@/lib/portfolio-types";
@@ -44,6 +45,8 @@ type ContactDetailProps = {
   section?: { sectionId: string | null; sections: ContactSection[] } | null;
   /** Who did what on this contact (admins and super admins only). */
   history?: ContactHistoryEntry[] | null;
+  /** Show the Access card (admins and super admins). */
+  canManageAccess?: boolean;
 };
 
 /**
@@ -70,6 +73,7 @@ export function ContactDetail({
   prospectScoreError = null,
   section = null,
   history = null,
+  canManageAccess = false,
 }: ContactDetailProps) {
   const isInvestor = variant === "investor";
 
@@ -98,6 +102,8 @@ export function ContactDetail({
       <div className="mt-6 mb-8 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="min-w-0 space-y-4">
           <ContactInfoCard contact={contact} isInvestor={isInvestor} section={section} />
+
+          {canManageAccess && <ContactAccessCard contactId={contact.id} contactName={contact.name} />}
 
           <ProspectScoreSection contactId={contact.id} initialScore={initialProspectScore} error={prospectScoreError} />
 

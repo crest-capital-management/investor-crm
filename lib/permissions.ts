@@ -14,6 +14,7 @@ const MIN_ROLE = {
   "settings.manage": "super_admin", // Settings page: reminder email, notification bell
   "backup.manage": "super_admin", // back up, download, upload, restore
   "security_log.view": "super_admin",
+  "users.manage": "super_admin", // add logins, change roles, reset passwords, switch off, sign out everywhere
 
   // Admin and up
   "contacts.export": "admin",
@@ -25,6 +26,8 @@ const MIN_ROLE = {
   "broadcasts.manage": "admin",
   "templates.manage": "admin", // create, edit, delete, sync from Meta
   "unknown_numbers.view": "admin", // messages from numbers that aren't saved as contacts
+  "users.view": "admin", // the Users page (admins: read-only list)
+  "access.manage": "admin", // give users contacts, sections, groups or tags (admins: users only)
 } as const satisfies Record<string, Role>;
 
 export type Capability = keyof typeof MIN_ROLE;

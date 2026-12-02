@@ -9,7 +9,9 @@ import { ToastProvider } from "@/components/toast-provider";
 import { SidebarProvider } from "@/components/sidebar-provider";
 import { MainContent } from "@/components/main-content";
 import { RealtimeBridge } from "@/components/realtime-bridge";
+import { RoleProvider } from "@/components/role-provider";
 import { ThemeProvider } from "@/components/theme-provider";
+import { getPrincipal } from "@/lib/auth";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -50,6 +52,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // The per-request nonce from proxy.ts (Content-Security-Policy, lib/csp.ts).
   // Reading headers makes every page render per request, which the nonce needs.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  // For hiding buttons the person may not use (components/role-provider.tsx).
+  const role = (await getPrincipal().catch(() => null))?.role ?? null;
   return (
     <html
       lang="en"
@@ -63,16 +67,18 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         {/* Base UI adds a small <style> (hides scrollbars in dropdowns); it needs the nonce too. */}
         <CSPProvider nonce={nonce}>
           <ThemeProvider>
-            <ToastProvider>
-              <SidebarProvider>
-                <RealtimeBridge />
-                <TopNav />
-                <div className="flex flex-1 overflow-hidden">
-                  <AppSidebar />
-                  <MainContent>{children}</MainContent>
-                </div>
-              </SidebarProvider>
-            </ToastProvider>
+            <RoleProvider role={role}>
+              <ToastProvider>
+                <SidebarProvider>
+                  <RealtimeBridge />
+                  <TopNav />
+                  <div className="flex flex-1 overflow-hidden">
+                    <AppSidebar />
+                    <MainContent>{children}</MainContent>
+                  </div>
+                </SidebarProvider>
+              </ToastProvider>
+            </RoleProvider>
           </ThemeProvider>
         </CSPProvider>
       </body>

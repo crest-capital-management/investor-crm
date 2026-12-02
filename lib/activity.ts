@@ -32,6 +32,15 @@ export const ACTIVITY_ACTIONS = [
   "user.create",
   "user.password_reset",
   "user.delete",
+  // Logins and roles (Users page)
+  "user.role_change",
+  "user.disable",
+  "user.enable",
+  "user.sessions_revoked",
+  // Which contacts a user may see
+  "access.grant",
+  "access.revoke",
+  "access.copy",
   // Backups and data leaving the CRM
   "backup.create",
   "backup.download",

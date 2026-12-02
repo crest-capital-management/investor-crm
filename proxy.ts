@@ -2,10 +2,10 @@ import { getToken } from "next-auth/jwt";
 import { NextResponse, type NextRequest } from "next/server";
 import { buildContentSecurityPolicy, createNonce, cspHeaderName, storageOrigin } from "@/lib/csp";
 import { hasRole, type Role } from "@/lib/roles";
-import { currentSessionRole } from "@/lib/session";
+import { currentSession } from "@/lib/session";
 
 const PROTECTED_ROUTE =
-  /^(?:\/dashboard|\/contacts|\/groups|\/investors|\/follow-ups|\/my-profile|\/settings|\/security-log|\/broadcasts|\/templates|\/unread-messages)(?:\/|$)/;
+  /^(?:\/dashboard|\/contacts|\/groups|\/investors|\/follow-ups|\/my-profile|\/settings|\/security-log|\/broadcasts|\/templates|\/unread-messages|\/users)(?:\/|$)/;
 
 /**
  * API routes anyone may call: they check their own credentials instead of a
@@ -39,7 +39,8 @@ export async function proxy(request: NextRequest) {
   // makes sure the account still exists and its password hasn't changed since
   // (lib/session.ts, one cached database lookup).
   const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
-  const role = token?.sub ? await currentSessionRole(token.sub, token.pv, token.amr) : null;
+  const session = token?.sub ? await currentSession(token.sub, token.pv, token.amr) : null;
+  const role = session?.role ?? null;
   const signedIn = role !== null;
   // A valid cookie whose session has ended (password changed, account removed,
   // signed in without the emailed code, or from before these checks).
@@ -66,6 +67,13 @@ export async function proxy(request: NextRequest) {
 
   if (signedIn && pathname === "/login") {
     return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
+  // Signed in with a temporary password (given on the Users page): every page
+  // leads to My Profile until they choose their own (admin-hierarchy-plan.md §5.4).
+  // Only page loads are sent there; My Profile's own actions (POST) must still work.
+  if (session?.mustChangePassword && isProtectedRoute && pathname !== "/my-profile" && request.method === "GET") {
+    return NextResponse.redirect(new URL("/my-profile", request.url));
   }
 
   // Content-Security-Policy with a fresh nonce (lib/csp.ts). Next.js reads the

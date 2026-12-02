@@ -28,6 +28,8 @@ export type CrmUser = {
   role: Role;
   created_at: string;
   last_login_at: string | null;
+  /** Signed in with a temporary password (Users page): must choose their own. */
+  must_change_password: boolean;
 };
 
 /**
@@ -60,7 +62,7 @@ export async function requireAuth() {
   const principal = await getPrincipal();
   const user = principal
     ? await db.maybeOne<CrmUser>(
-        "select id, email, name, role, created_at, last_login_at from public.crm_users where id = $1",
+        "select id, email, name, role, created_at, last_login_at, must_change_password from public.crm_users where id = $1",
         [principal.id],
       )
     : null;

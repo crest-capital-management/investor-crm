@@ -97,6 +97,16 @@ export default async function MyProfilePage() {
         )}
       </div>
 
+      {user.must_change_password && (
+        <div role="alert" className="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+          <p className="font-semibold">Choose your own password</p>
+          <p className="mt-1 text-muted-foreground">
+            You signed in with a temporary password. Choose your own before using the CRM: type the temporary one
+            as your current password. Afterwards you sign in again with the new one.
+          </p>
+        </div>
+      )}
+
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Card 1: Profile / Identity */}
         <div className="flex flex-col justify-between rounded-xl border bg-card p-6 shadow-sm">
@@ -256,7 +266,7 @@ export default async function MyProfilePage() {
             <p className="text-xs text-muted-foreground">
               Change your password (signs you out everywhere)
             </p>
-            <ChangePassword />
+            <ChangePassword startOpen={user.must_change_password} />
           </div>
 
           <div className="mt-4 pt-4 border-t flex items-center justify-between">
