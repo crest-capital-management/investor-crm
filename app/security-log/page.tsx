@@ -1,3 +1,4 @@
+// scope: admin-only: super admins only (security_log.view).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";

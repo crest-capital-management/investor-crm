@@ -5,7 +5,9 @@ import { GroupsTable } from "@/components/groups-table";
 import { LiveSearchInput } from "@/components/live-search-input";
 import { PaginationControls } from "@/components/pagination-controls";
 import { normalizeGroupMembers, type GroupContactRelation } from "@/lib/group-members";
+import { contactScope, groupScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { decryptJsonContact } from "@/lib/pii";
 import { PAGE_SIZE, getTotalPages, parsePage } from "@/lib/pagination";
@@ -26,12 +28,18 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
   const resolvedSearchParams = await searchParams;
   const search = resolvedSearchParams.search?.trim() ?? "";
   const requestedPage = parsePage(resolvedSearchParams.page);
-  await requireAuthFast();
+  const { principal } = await requireAuthFast();
+  // Users only look at the groups given to them; creating, editing, deleting
+  // and changing members is for admins and up (the actions check again).
+  const canManage = can(principal.role, "groups.manage");
 
   const errorView = <div className="p-4 sm:p-6 lg:p-8"><h1 className="text-2xl font-semibold">Groups</h1><p className="mt-2 text-destructive">Unable to load groups.</p></div>;
 
+  // Users see only the groups given to them, and in each only the members they may see (lib/access.ts).
   const filterParams: unknown[] = [];
-  const where = search ? `where ${ilikeAny(["g.name"], search, filterParams)}` : "";
+  const conditions = [groupScope(principal, filterParams)];
+  if (search) conditions.push(ilikeAny(["g.name"], search, filterParams));
+  const where = `where ${conditions.join(" and ")}`;
 
   let totalCount: number;
   try {
@@ -50,6 +58,7 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
   let data: GroupQueryRow[];
   try {
     const params = [...filterParams];
+    const memberScope = contactScope(principal, params, "cg.contact_id");
     data = await db.query<GroupQueryRow>(
       `select g.id, g.name, g.created_at,
          coalesce((
@@ -60,7 +69,7 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
            ))
            from public.contact_groups cg
            left join public.contacts c on c.id = cg.contact_id
-           where cg.group_id = g.id
+           where cg.group_id = g.id and ${memberScope}
          ), '[]'::json) as contact_groups
        from public.groups g
        ${where}
@@ -81,10 +90,10 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
   })) as GroupRow[];
   return (
     <div className="flex min-h-0 flex-col p-4 sm:p-6 lg:p-8">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h1 className="text-2xl font-semibold">Groups</h1><p className="mt-1 text-sm text-muted-foreground">Organize contacts into groups.</p></div><AddGroupDialog /></div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h1 className="text-2xl font-semibold">Groups</h1><p className="mt-1 text-sm text-muted-foreground">{canManage ? "Organize contacts into groups." : "The groups given to you."}</p></div>{canManage && <AddGroupDialog />}</div>
       <LiveSearchInput paramName="search" placeholder="Search by group name..." />
       <div className="mt-3 flex min-h-0 flex-1 flex-col">
-        <GroupsTable key={`${search}-${page}`} groups={groups} search={search} />
+        <GroupsTable key={`${search}-${page}`} groups={groups} search={search} canManage={canManage} />
         <PaginationControls page={page} totalCount={totalCount} itemLabel="groups" />
       </div>
     </div>

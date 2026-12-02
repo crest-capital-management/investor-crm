@@ -1,3 +1,4 @@
+// scope: admin-only: broadcasts need broadcasts.manage; the scheduled job runs as the system.
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";

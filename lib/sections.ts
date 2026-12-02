@@ -1,3 +1,5 @@
+import { contactScope } from "@/lib/access";
+import type { Principal } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { phoneMatch, sortByName, tagMatch } from "@/lib/pii";
 import type { ContactSection, SectionsInfo } from "@/lib/section-filter";
@@ -6,12 +8,16 @@ import { isUuid } from "@/lib/validate";
 /**
  * The contact sections with their contact counts, in tab order. With
  * investorTags, the counts cover investors only (for the Investors page).
+ * The counts cover only the contacts the person may see.
  */
-export async function loadSectionsInfo(options: { investorTags?: string[] } = {}): Promise<SectionsInfo> {
+export async function loadSectionsInfo(
+  principal: Principal,
+  options: { investorTags?: string[] } = {},
+): Promise<SectionsInfo> {
   const params: unknown[] = [];
-  let extra = "";
+  let extra = ` and ${contactScope(principal, params, "c.id")}`;
   if (options.investorTags) {
-    extra = ` and ${tagMatch("c.", params, options.investorTags)}`;
+    extra += ` and ${tagMatch("c.", params, options.investorTags)}`;
   }
   const [sections, totals] = await Promise.all([
     db.query<{ id: string; name: string; count: number }>(

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { logActivity } from "@/lib/activity";
 import { canModifyOwn, NOT_YOURS_ERROR, withCanModify, type Attribution } from "@/lib/attribution";
 import { FOLLOW_UP_COLUMNS } from "@/lib/detail-columns";
+import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
@@ -63,6 +64,8 @@ export async function getFollowUps(contactId: string) {
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
@@ -98,9 +101,11 @@ export type SuggestFollowUpResult =
 export async function suggestFollowUp(
   contactId: string,
 ): Promise<SuggestFollowUpResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
@@ -164,6 +169,8 @@ export async function addFollowUp(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   const normalizedDueDate = dueDate.trim();
@@ -204,6 +211,8 @@ export async function markFollowUpAsDone(followUpId: string, contactId: string) 
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(followUpId, contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedFollowUpId = followUpId.trim();
   const normalizedContactId = contactId.trim();
@@ -266,6 +275,8 @@ export async function editFollowUp(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(followUpId, contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedFollowUpId = followUpId.trim();
   const normalizedContactId = contactId.trim();
@@ -319,6 +330,8 @@ export async function deleteFollowUp(followUpId: string, contactId: string) {
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(followUpId, contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedFollowUpId = followUpId.trim();
   const normalizedContactId = contactId.trim();
@@ -365,6 +378,8 @@ export async function deleteCompletedFollowUp(followUpId: string, contactId: str
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(followUpId, contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedFollowUpId = followUpId.trim();
   const normalizedContactId = contactId.trim();

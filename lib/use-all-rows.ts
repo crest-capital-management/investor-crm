@@ -15,6 +15,14 @@ function rememberRows(url: string, rows: unknown[]) {
 }
 
 /**
+ * Forgets every remembered list. Called at sign-out, so the next person to
+ * sign in on this tab never sees the previous person's contacts, even briefly.
+ */
+export function clearAllRowsCache(): void {
+  sessionCache.clear();
+}
+
+/**
  * Loads a complete list from an API route once, keeps it in memory for the
  * session (so coming back is instant) and reloads it when the server sends
  * fresh page data or a new message arrives. Delivery-status changes (sent →

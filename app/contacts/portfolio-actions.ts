@@ -2,6 +2,7 @@
 
 import { logActivitySafe } from "@/lib/activity";
 import { canModifyOwn, NOT_YOURS_ERROR, withCanModify } from "@/lib/attribution";
+import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
 import { requireActionAuth, type Principal } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { encryptField, encryptJson } from "@/lib/encryption";
@@ -36,9 +37,11 @@ export async function preparePortfolioUpload(
   filename: string,
   size: number,
 ): Promise<{ path: string; uploadUrl: string } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   if (!size) return { error: "No file selected." };
   if (size > MAX_PORTFOLIO_FILE_BYTES) return { error: "File is too large. Please choose a file under 15MB." };
@@ -66,6 +69,8 @@ export async function createPortfolioUpdate(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const id = contactId.trim();
   if (!path.startsWith(`${id}/`) || path.includes("..")) return { error: "That file isn't available for this contact." };
@@ -93,6 +98,8 @@ export async function createPortfolioUpdateFromText(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const id = contactId.trim();
   const body = text.trim();
@@ -134,7 +141,7 @@ export async function createPortfolioUpdateFromText(
 export async function analyzePortfolioUpdateById(
   updateId: string,
 ): Promise<{ update: PortfolioUpdate } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(updateId)) return { error: INVALID_ID_ERROR };
 
@@ -150,7 +157,10 @@ export async function analyzePortfolioUpdateById(
   } catch {
     row = null;
   }
-  if (!row) return { error: "The update could not be found." };
+  // An update of a contact this person can't see is "not found" (lib/access.ts).
+  if (!row || !(await canSeeContact(principal, row.contact_id).catch(() => false))) {
+    return { error: "The update could not be found." };
+  }
 
   let previousRow: { analysis: PortfolioAnalysis | null; title: string | null; file_name: string; created_at: string } | null;
   try {
@@ -226,7 +236,10 @@ export async function deletePortfolioUpdate(updateId: string): Promise<{ success
   } catch {
     return { error: "The update could not be deleted." };
   }
-  if (!update) return { error: "The update could not be found." };
+  // An update of a contact this person can't see is "not found" (lib/access.ts).
+  if (!update || !(await canSeeContact(principal, update.contact_id).catch(() => false))) {
+    return { error: "The update could not be found." };
+  }
   // Users may delete only updates they added; admins and super admins any.
   if (!canModifyOwn(principal, update.created_by)) return { error: NOT_YOURS_ERROR };
   try {
@@ -250,6 +263,8 @@ export async function listPortfolioUpdates(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   try {
     const updates = await db.query<PortfolioUpdate>(

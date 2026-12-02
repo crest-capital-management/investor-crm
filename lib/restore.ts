@@ -1,3 +1,4 @@
+// scope: admin-only: restoring needs backup.manage (super admins).
 import { gunzipSync } from "node:zlib";
 import { db, type Queryable } from "@/lib/db";
 import { decryptBackup, isEncryptedBackup } from "@/lib/backup-encryption";

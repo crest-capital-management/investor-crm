@@ -1,5 +1,6 @@
 "use server";
 
+// scope: admin-only: every action here needs contacts.import or contacts.bulk_edit.
 import { revalidatePath } from "next/cache";
 
 import { logActivitySafe } from "@/lib/activity";

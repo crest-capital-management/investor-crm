@@ -1,3 +1,4 @@
+// scope: checked-by-caller: messages are saved only by actions that checked canSeeContact, or by the system.
 import { db, isUniqueViolation } from "@/lib/db";
 import { attributionColumns } from "@/lib/attribution";
 import { encryptField } from "@/lib/encryption";

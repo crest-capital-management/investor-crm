@@ -1,3 +1,4 @@
+// scope: checked-by-caller: callers check canSeeContact before asking about a contact's reply window.
 import { db } from "@/lib/db";
 
 /**

@@ -1,5 +1,6 @@
 "use server";
 
+import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { draftMessage, type DraftInput } from "@/lib/message-drafting";
@@ -16,9 +17,11 @@ import { hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
 export async function generatePersonalisedMessage(
   contactId: string,
 ): Promise<{ message: string; windowOpen: boolean } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const id = contactId.trim();
   let contact: DraftInput["contact"] | null;

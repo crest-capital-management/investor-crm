@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getOwnerSessionId } from "@/lib/auth";
+import { contactScope } from "@/lib/access";
+import { getPrincipal } from "@/lib/auth";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +14,13 @@ export const dynamic = "force-dynamic";
  */
 export async function GET() {
   // Checked from the signed session cookie (no database call), since this runs every few seconds per open tab.
-  if (!(await getOwnerSessionId())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const principal = await getPrincipal();
+  if (!principal) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
+    // Over the person's own contacts only, so a user can't tell when hidden chats change.
+    const params: unknown[] = [];
+    const scope = contactScope(principal, params, "contact_id");
     const row = await db.one<{ fingerprint: string }>(
       `select concat_ws(
                 '|',
@@ -26,7 +31,8 @@ export async function GET() {
                 count(*) filter (where status = 'failed')
               ) as fingerprint
          from public.whatsapp_messages
-        where deleted_at is null`,
+        where deleted_at is null and ${scope}`,
+      params,
     );
     return NextResponse.json({ fingerprint: row.fingerprint }, { headers: { "Cache-Control": "no-store" } });
   } catch {

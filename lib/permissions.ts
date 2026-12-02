@@ -24,6 +24,7 @@ const MIN_ROLE = {
   "sections.manage": "admin", // create, rename, delete
   "broadcasts.manage": "admin",
   "templates.manage": "admin", // create, edit, delete, sync from Meta
+  "unknown_numbers.view": "admin", // messages from numbers that aren't saved as contacts
 } as const satisfies Record<string, Role>;
 
 export type Capability = keyof typeof MIN_ROLE;

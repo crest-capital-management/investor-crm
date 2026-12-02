@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { contactScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { PaginationControls } from "@/components/pagination-controls";
 import {
@@ -28,12 +30,17 @@ export default async function UnreadMessagesPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const requestedPage = parsePage((await searchParams).page);
-  await requireAuthFast();
+  const { principal } = await requireAuthFast();
+  // Users see unread chats of their own contacts only (lib/access.ts).
+  const scopeParams: unknown[] = [];
+  const scope = contactScope(principal, scopeParams, "u.contact_id");
 
   let count = 0;
   let countFailed = false;
   try {
-    count = (await db.one<{ n: number }>("select count(*)::int as n from public.unread_conversations()")).n;
+    count = (
+      await db.one<{ n: number }>(`select count(*)::int as n from public.unread_conversations() u where ${scope}`, scopeParams)
+    ).n;
   } catch {
     countFailed = true;
   }
@@ -57,9 +64,11 @@ export default async function UnreadMessagesPage({
   let rows: UnreadRpcRow[] = [];
   let listFailed = false;
   try {
+    const listParams = [...scopeParams, to - from + 1, from];
     rows = await db.query<UnreadRpcRow>(
-      "select * from public.unread_conversations() order by last_message_at desc limit $1 offset $2",
-      [to - from + 1, from],
+      `select u.* from public.unread_conversations() u where ${scope}
+        order by u.last_message_at desc limit $${listParams.length - 1} offset $${listParams.length}`,
+      listParams,
     );
   } catch {
     listFailed = true;
@@ -121,7 +130,9 @@ export default async function UnreadMessagesPage({
     ];
   });
 
-  const unknownConversations = page === 1 ? await getUnknownConversations() : [];
+  // Numbers that aren't saved as contacts belong to no one yet: admins and up only.
+  const unknownConversations =
+    page === 1 && can(principal.role, "unknown_numbers.view") ? await getUnknownConversations() : [];
 
   return (
     <div className="flex min-h-0 flex-col p-4 sm:p-6 lg:p-8">

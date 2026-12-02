@@ -1,3 +1,4 @@
+// scope: system: Meta calls this; no signed-in person.
 import { NextResponse } from "next/server";
 import { sendButtonAutoReply } from "@/lib/auto-reply";
 import crypto from "crypto";
