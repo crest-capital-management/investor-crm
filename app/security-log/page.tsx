@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { PaginationControls } from "@/components/pagination-controls";
 import { SecurityLogFilters } from "@/components/security-log-filters";
 import { ACTIVITY_ACTIONS } from "@/lib/activity";
+import { ACTION_LABELS } from "@/lib/activity-labels";
 import { requireRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
@@ -17,40 +18,19 @@ export const metadata: Metadata = {
 
 const PAGE_SIZE = 50;
 
-/** Plain-language names for the logged events. */
-const ACTION_LABELS: Record<string, string> = {
-  "auth.login": "Signed in",
-  "auth.login_failed": "Sign-in refused",
-  "auth.login_blocked": "Sign-in refused (login switched off)",
-  "auth.code_sent": "Sign-in code emailed",
-  "auth.logout": "Signed out",
-  "auth.password_changed": "Password changed",
-  "auth.reauth_failed": "Password check refused",
-  "user.create": "Login added",
-  "user.password_reset": "Password reset (script)",
-  "user.delete": "Login removed",
-  "backup.create": "Backup made",
-  "backup.download": "Backup downloaded",
-  "backup.upload": "Backup file uploaded",
-  "backup.restore": "Backup restored",
-  "export.contacts": "Contacts exported",
-  "contact.delete": "Contact deleted",
-  "contact.import": "Contacts imported",
-  "contact.bulk_tags": "Tags changed (bulk)",
-  "contact.bulk_update": "Contacts updated from file",
-  "contact.section_move": "Contacts moved to section",
-  "broadcast.send": "Broadcast sent",
-  "broadcast.schedule": "Broadcast scheduled",
-  "broadcast.delete": "Broadcast deleted",
-  "settings.update": "Settings changed",
-};
-
 const GROUPS: Array<{ value: string; label: string }> = [
   { value: "auth", label: "Sign-ins and passwords" },
   { value: "user", label: "Logins added or removed" },
   { value: "backup", label: "Backups" },
   { value: "export", label: "Exports" },
   { value: "contact", label: "Contacts" },
+  { value: "note", label: "Meeting notes" },
+  { value: "follow_up", label: "Follow-ups" },
+  { value: "portfolio", label: "Portfolio updates" },
+  { value: "message", label: "WhatsApp messages" },
+  { value: "group", label: "Groups" },
+  { value: "section", label: "Sections" },
+  { value: "template", label: "Templates" },
   { value: "broadcast", label: "Broadcasts" },
   { value: "settings", label: "Settings" },
 ];

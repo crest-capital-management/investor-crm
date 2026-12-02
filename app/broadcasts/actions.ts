@@ -216,7 +216,7 @@ export async function prepareBroadcastHeaderUpload(
 }
 
 export async function createBroadcastDraft(data: CreateBroadcastDraftInput) {
-  const { error: authError } = await requireActionRole(minRole("broadcasts.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
@@ -253,17 +253,23 @@ export async function createBroadcastDraft(data: CreateBroadcastDraftInput) {
   const header = await resolveHeaderMedia(templateId, data.header_media_path);
   if (header.error) return { error: header.error };
 
+  let draft: { id: string };
   try {
-    await db.execute(
-      `insert into broadcasts (message_text, target_type, target_ids, status, template_id, variable_mappings, media_url)
-       values ($1, $2, $3::text[], 'draft', $4, $5::jsonb, $6)`,
-      [encryptField(messageText), data.target_type, normalizedTargetIds, templateId, JSON.stringify(variableMappings), header.mediaUrl],
+    draft = await db.one<{ id: string }>(
+      `insert into broadcasts (message_text, target_type, target_ids, status, template_id, variable_mappings, media_url, created_by)
+       values ($1, $2, $3::text[], 'draft', $4, $5::jsonb, $6, $7)
+       returning id`,
+      [
+        encryptField(messageText), data.target_type, normalizedTargetIds, templateId, JSON.stringify(variableMappings),
+        header.mediaUrl, principal.id,
+      ],
     );
   } catch (error) {
     console.error("Failed to create broadcast draft.", error instanceof Error ? error.message : error);
     return { error: "Failed to create broadcast draft." };
   }
 
+  await logActivitySafe(principal.id, { action: "broadcast.create", entityType: "broadcast", entityId: draft.id, contactId: null, details: { targetType: data.target_type, targets: normalizedTargetIds.length } });
   revalidatePath("/broadcasts");
   return { success: true };
 }
@@ -323,8 +329,8 @@ export async function createScheduledBroadcast(
   let scheduled: { id: string };
   try {
     scheduled = await db.one<{ id: string }>(
-      `insert into broadcasts (message_text, target_type, target_ids, status, scheduled_for, template_id, variable_mappings, media_url)
-       values ($1, $2, $3::text[], 'scheduled', $4, $5, $6::jsonb, $7)
+      `insert into broadcasts (message_text, target_type, target_ids, status, scheduled_for, template_id, variable_mappings, media_url, created_by)
+       values ($1, $2, $3::text[], 'scheduled', $4, $5, $6::jsonb, $7, $8)
        returning id`,
       [
         encryptField(messageText),
@@ -334,6 +340,7 @@ export async function createScheduledBroadcast(
         templateId,
         JSON.stringify(variableMappings),
         header.mediaUrl,
+        userId,
       ],
     );
   } catch (error) {
@@ -606,6 +613,11 @@ export async function sendBroadcastNow(
   const before = await db
     .maybeOne<{ status: string }>("select status from broadcasts where id = $1", [broadcastId])
     .catch(() => null);
+  if (before?.status === "draft") {
+    await db
+      .execute("update broadcasts set sent_by = $2 where id = $1 and status = 'draft'", [broadcastId, userId])
+      .catch(() => undefined);
+  }
   const result = await sendBroadcastBatch(broadcastId);
   if (before?.status === "draft") {
     await logActivitySafe(userId, {

@@ -1,3 +1,4 @@
+import { attributionColumns, type Attribution } from "@/lib/attribution";
 export type PortfolioHolding = {
   name: string;
   ticker: string | null;
@@ -20,7 +21,7 @@ export type PortfolioAnalysis = {
   confidence_notes: string | null;
 };
 
-export type PortfolioUpdate = {
+export type PortfolioUpdate = Partial<Attribution> & {
   id: string;
   title: string | null;
   file_name: string;
@@ -34,8 +35,8 @@ export type PortfolioUpdate = {
   created_at: string;
 };
 
-export const PORTFOLIO_UPDATE_COLUMNS =
-  "id, title, file_name, mime_type, size_bytes, source, analysis, analysis_status, analysis_error, as_of_date, created_at";
+/** Who added an update is included (portfolio_updates.created_by; admin hierarchy step 2). */
+export const PORTFOLIO_UPDATE_COLUMNS = `id, title, file_name, mime_type, size_bytes, source, analysis, analysis_status, analysis_error, as_of_date, created_at, ${attributionColumns("portfolio_updates.created_by")}`;
 
 export const PORTFOLIO_ACCEPTED_EXTENSIONS = [".pdf", ".xlsx", ".csv"];
 export const MAX_PORTFOLIO_FILE_BYTES = 15 * 1024 * 1024;

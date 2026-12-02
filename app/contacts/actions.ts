@@ -1,6 +1,8 @@
 "use server";
 
 import { logActivity, logActivitySafe } from "@/lib/activity";
+import { MEETING_NOTE_COLUMNS } from "@/lib/detail-columns";
+import { canModifyOwn, NOT_YOURS_ERROR, withCanModify, type Attribution } from "@/lib/attribution";
 import { requireActionAuth, requireActionRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
@@ -60,7 +62,7 @@ async function isPhoneTaken(phone: string): Promise<boolean> {
 }
 
 export async function addContact(formData: FormData) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
 
   const name = formData.get("name") as string;
@@ -112,12 +114,13 @@ export async function addContact(formData: FormData) {
   let inserted: { id: string; phone: string };
   try {
     inserted = await db.one<{ id: string; phone: string }>(
-      `insert into public.contacts (name, phone, phone_hash, email, email_hash, company, tags, tag_hashes, date_saved, notes)
-       values ($1, $2, $8, $3, $9, $4, $5::text[], $10::text[], $6, $7)
+      `insert into public.contacts (name, phone, phone_hash, email, email_hash, company, tags, tag_hashes, date_saved, notes, created_by)
+       values ($1, $2, $8, $3, $9, $4, $5::text[], $10::text[], $6, $7, $11)
        returning id, phone`,
       [
         encryptField(name), encryptField(phone), encryptField(normalizedEmail), encryptField(company || null), stored.tags,
         dateSaved || null, encryptField(notes || null), phoneHash(phone), emailHash(normalizedEmail), stored.tagHashes,
+        principal.id,
       ],
     );
   } catch (error) {
@@ -125,6 +128,7 @@ export async function addContact(formData: FormData) {
     return { error: "The contact could not be saved. Please try again." };
   }
 
+  await logActivitySafe(principal.id, { action: "contact.create", entityType: "contact", entityId: inserted.id, contactId: inserted.id });
   await assignNewContactsToSection([inserted.id], String(formData.get("sectionId") ?? ""));
   await linkUnmatchedMessages([inserted]);
 
@@ -135,7 +139,7 @@ export async function addContact(formData: FormData) {
 }
 
 export async function updateContact(id: string, formData: FormData) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
@@ -191,8 +195,24 @@ export async function updateContact(id: string, formData: FormData) {
   }
 
   const stored = tagColumns(tags);
+  // The values before the change, for the activity log (what changed, from what to what).
+  const before = await attempt(() =>
+    db.maybeOne<Record<string, unknown>>(
+      "select name, phone, email, company, tags, date_saved, notes from public.contacts where id = $1",
+      [id],
+    ),
+  );
+  const after: Record<string, unknown> = {
+    name, phone, email: normalizedEmail, company: company || null, tags, date_saved: dateSaved || null, notes: notes || null,
+  };
+  const changes: Record<string, { from: unknown; to: unknown }> = {};
+  for (const [field, value] of Object.entries(after)) {
+    const old = before?.[field] ?? null;
+    if (JSON.stringify(old) !== JSON.stringify(value)) changes[field] = { from: old, to: value };
+  }
   try {
-    await db.execute(
+    await db.tx(async (tx) => {
+    await tx.execute(
       `update public.contacts
           set name = $2, phone = $3, phone_hash = $9, email = $4, email_hash = $10, company = $5, tags = $6::text[],
               tag_hashes = $11::text[], date_saved = $7, notes = $8
@@ -203,6 +223,14 @@ export async function updateContact(id: string, formData: FormData) {
         stored.tagHashes,
       ],
     );
+    if (Object.keys(changes).length) {
+      await logActivity(
+        principal.id,
+        { action: "contact.update", entityType: "contact", entityId: id, contactId: id, details: { changes } },
+        tx,
+      );
+    }
+    });
   } catch {
     return { error: "The contact could not be updated." };
   }
@@ -251,7 +279,7 @@ async function contactExists(id: string): Promise<boolean> {
 }
 
 export async function addTagToContact(id: string, tag: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
@@ -277,13 +305,20 @@ export async function addTagToContact(id: string, tag: string) {
     return { error: "The tag could not be added." };
   }
 
+  await logActivitySafe(principal.id, {
+    action: "contact.tags_change",
+    entityType: "contact",
+    entityId: id,
+    contactId: id,
+    details: { added: normalizedTag },
+  });
   revalidatePath("/contacts");
   return { success: true, tags: updatedTags };
 }
 
 /** Removes one tag from a contact; its other tags are kept. */
 export async function removeTagFromContact(id: string, tag: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
@@ -308,13 +343,20 @@ export async function removeTagFromContact(id: string, tag: string) {
     return { error: "The tag could not be removed." };
   }
 
+  await logActivitySafe(principal.id, {
+    action: "contact.tags_change",
+    entityType: "contact",
+    entityId: id,
+    contactId: id,
+    details: { removed: normalizedTag },
+  });
   revalidatePath("/contacts");
   revalidatePath("/investors");
   return { success: true, tags: updatedTags };
 }
 
 export async function addMeetingNote(contactId: string, note: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -327,10 +369,17 @@ export async function addMeetingNote(contactId: string, note: string) {
   if (!(await contactExists(normalizedContactId))) return { error: "The contact could not be found." };
 
   try {
-    await db.execute("insert into public.interactions (contact_id, type, note) values ($1, 'meeting', $2)", [
-      normalizedContactId,
-      encryptField(normalizedNote),
-    ]);
+    await db.tx(async (tx) => {
+      const { id } = await tx.one<{ id: string }>(
+        "insert into public.interactions (contact_id, type, note, created_by) values ($1, 'meeting', $2, $3) returning id",
+        [normalizedContactId, encryptField(normalizedNote), principal.id],
+      );
+      await logActivity(
+        principal.id,
+        { action: "note.create", entityType: "note", entityId: id, contactId: normalizedContactId },
+        tx,
+      );
+    });
   } catch {
     return { error: "The meeting note could not be saved." };
   }
@@ -390,14 +439,15 @@ export async function transcribeVoiceNote(
   }
 }
 
-export type MeetingNote = {
+export type MeetingNote = Attribution & {
   id: string;
   note: string;
   created_at: string;
 };
 
+
 export async function getMeetingNotes(contactId: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -406,12 +456,12 @@ export async function getMeetingNotes(contactId: string) {
 
   try {
     const notes = await db.query<MeetingNote>(
-      `select id, note, created_at from public.interactions
-        where contact_id = $1 and type = 'meeting' and deleted_at is null
-        order by created_at desc`,
+      `select ${MEETING_NOTE_COLUMNS} from public.interactions i
+        where i.contact_id = $1 and i.type = 'meeting' and i.deleted_at is null
+        order by i.created_at desc`,
       [normalizedContactId],
     );
-    return { notes };
+    return { notes: withCanModify(notes, principal) };
   } catch {
     return { error: "Meeting notes could not be loaded." };
   }
@@ -434,7 +484,7 @@ export async function sendWhatsAppReply(
   contactId: string,
   message: string,
 ): Promise<SendWhatsAppReplyResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -469,7 +519,7 @@ export async function sendWhatsAppReply(
   }
 
   const { error: insertError, message: savedMessage } = await insertOutboundMessage(
-    { contact_id: normalizedContactId, message_text: normalizedMessage },
+    { contact_id: normalizedContactId, message_text: normalizedMessage, sent_by: principal.id, origin: "user" },
     wamid,
   );
 
@@ -479,6 +529,7 @@ export async function sendWhatsAppReply(
     return { error: "Message sent, but could not be saved to WhatsApp history." };
   }
 
+  await logActivitySafe(principal.id, { action: "message.send", entityType: "message", entityId: savedMessage?.id ?? null, contactId: normalizedContactId });
   // No page re-render here: the chat adds the saved message itself, so the reply isn't slowed down.
   return { success: true, message: savedMessage };
 }
@@ -493,7 +544,7 @@ export async function sendWhatsAppTemplateToContact(
   templateId: string,
   params: string[],
 ): Promise<SendWhatsAppReplyResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId, templateId)) return { error: INVALID_ID_ERROR };
 
@@ -556,13 +607,14 @@ export async function sendWhatsAppTemplateToContact(
   const sentText = fillPlaceholders(template.body_text, (ph) => values[placeholders.indexOf(ph)]);
 
   const { error: insertError, message: savedMessage } = await insertOutboundMessage(
-    { contact_id: contact.id, message_text: sentText },
+    { contact_id: contact.id, message_text: sentText, sent_by: principal.id, origin: "user" },
     wamid,
   );
   if (insertError) {
     return { error: "Template sent, but could not be saved to WhatsApp history." };
   }
 
+  await logActivitySafe(principal.id, { action: "message.template_send", entityType: "message", entityId: savedMessage?.id ?? null, contactId: contact.id });
   // No page re-render here: the chat adds the saved message itself, so the reply isn't slowed down.
   return { success: true, message: savedMessage };
 }
@@ -581,7 +633,7 @@ export type SendWhatsAppMediaReplyResult =
  * otherwise an approved template is needed.
  */
 export async function resendFailedWhatsAppMessage(messageId: string): Promise<SendWhatsAppReplyResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(messageId)) return { error: INVALID_ID_ERROR };
 
@@ -650,7 +702,13 @@ export async function resendFailedWhatsAppMessage(messageId: string): Promise<Se
   }
 
   const { error: insertError, message: savedMessage } = await insertOutboundMessage(
-    { contact_id: contactId, message_text: original.message_text, media_url: original.media_url },
+    {
+      contact_id: contactId,
+      message_text: original.message_text,
+      media_url: original.media_url,
+      sent_by: principal.id,
+      origin: "user",
+    },
     wamid,
   );
   // Mark the failed one so it can't be resent again (it stays in the history).
@@ -662,6 +720,7 @@ export async function resendFailedWhatsAppMessage(messageId: string): Promise<Se
   );
   if (insertError) return { error: "Message sent, but could not be saved to WhatsApp history." };
 
+  await logActivitySafe(principal.id, { action: "message.resend", entityType: "message", entityId: savedMessage?.id ?? null, contactId: contactId });
   // No page re-render here: the chat adds the saved message itself, so the reply isn't slowed down.
   return { success: true, message: savedMessage };
 }
@@ -716,7 +775,7 @@ export async function sendWhatsAppMediaFromStorage(
   filename: string,
   caption?: string,
 ): Promise<SendWhatsAppMediaReplyResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -768,6 +827,8 @@ export async function sendWhatsAppMediaFromStorage(
       contact_id: normalizedContactId,
       message_text: caption?.trim() || null,
       media_url: mediaUrlForPath(path),
+      sent_by: principal.id,
+      origin: "user",
     },
     wamid,
   );
@@ -776,6 +837,7 @@ export async function sendWhatsAppMediaFromStorage(
     return { error: "File sent, but could not be saved to WhatsApp history." };
   }
 
+  await logActivitySafe(principal.id, { action: "message.media_send", entityType: "message", entityId: savedMessage?.id ?? null, contactId: normalizedContactId });
   // No page re-render here: the chat adds the saved message itself, so the reply isn't slowed down.
   return { success: true, message: savedMessage };
 }
@@ -785,7 +847,7 @@ export async function updateMeetingNote(
   contactId: string,
   note: string,
 ) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(noteId, contactId)) return { error: INVALID_ID_ERROR };
 
@@ -801,8 +863,8 @@ export async function updateMeetingNote(
 
   // Verify interaction exists, belongs to contact, and is strictly of type 'meeting'
   const interaction = await attempt(() =>
-    db.maybeOne<{ id: string; contact_id: string | null; type: string }>(
-      "select id, contact_id, type from public.interactions where id = $1",
+    db.maybeOne<{ id: string; contact_id: string | null; type: string; created_by: string | null }>(
+      "select id, contact_id, type, created_by from public.interactions where id = $1",
       [normalizedNoteId],
     ),
   );
@@ -814,13 +876,22 @@ export async function updateMeetingNote(
   if (interaction.type !== "meeting") {
     return { error: "Only meeting notes can be edited." };
   }
+  // Users may change only notes they wrote; admins and super admins any.
+  if (!canModifyOwn(principal, interaction.created_by)) return { error: NOT_YOURS_ERROR };
 
   // Update only the note text. Preserves created_at, contact_id, type, id.
   try {
-    await db.execute(
-      "update public.interactions set note = $3 where id = $1 and contact_id = $2 and type = 'meeting'",
-      [normalizedNoteId, normalizedContactId, encryptField(normalizedNote)],
-    );
+    await db.tx(async (tx) => {
+      await tx.execute(
+        "update public.interactions set note = $3, updated_by = $4 where id = $1 and contact_id = $2 and type = 'meeting'",
+        [normalizedNoteId, normalizedContactId, encryptField(normalizedNote), principal.id],
+      );
+      await logActivity(
+        principal.id,
+        { action: "note.update", entityType: "note", entityId: normalizedNoteId, contactId: normalizedContactId },
+        tx,
+      );
+    });
   } catch {
     return { error: "The meeting note could not be updated." };
   }
@@ -831,7 +902,7 @@ export async function updateMeetingNote(
 }
 
 export async function deleteMeetingNote(noteId: string, contactId: string) {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(noteId, contactId)) return { error: INVALID_ID_ERROR };
 
@@ -845,8 +916,8 @@ export async function deleteMeetingNote(noteId: string, contactId: string) {
 
   // Verify interaction exists, belongs to contact, and is strictly of type 'meeting'
   const interaction = await attempt(() =>
-    db.maybeOne<{ id: string; contact_id: string | null; type: string }>(
-      "select id, contact_id, type from public.interactions where id = $1",
+    db.maybeOne<{ id: string; contact_id: string | null; type: string; created_by: string | null }>(
+      "select id, contact_id, type, created_by from public.interactions where id = $1",
       [normalizedNoteId],
     ),
   );
@@ -858,14 +929,23 @@ export async function deleteMeetingNote(noteId: string, contactId: string) {
   if (interaction.type !== "meeting") {
     return { error: "Only meeting notes can be deleted." };
   }
+  // Users may change only notes they wrote; admins and super admins any.
+  if (!canModifyOwn(principal, interaction.created_by)) return { error: NOT_YOURS_ERROR };
 
   // Strictly soft-delete where id = noteId, contact_id = contactId, and type = 'meeting'
   // NEVER allow deleting type = 'follow_up'
   try {
-    await db.execute(
-      "update public.interactions set deleted_at = $3 where id = $1 and contact_id = $2 and type = 'meeting'",
-      [normalizedNoteId, normalizedContactId, new Date().toISOString()],
-    );
+    await db.tx(async (tx) => {
+      await tx.execute(
+        "update public.interactions set deleted_at = $3 where id = $1 and contact_id = $2 and type = 'meeting'",
+        [normalizedNoteId, normalizedContactId, new Date().toISOString()],
+      );
+      await logActivity(
+        principal.id,
+        { action: "note.delete", entityType: "note", entityId: normalizedNoteId, contactId: normalizedContactId },
+        tx,
+      );
+    });
   } catch {
     return { error: "The meeting note could not be deleted." };
   }
@@ -900,7 +980,7 @@ export async function getContactGroupOptions(contactId: string) {
 }
 
 export async function addContactToGroups(contactId: string, groupIds: string[]) {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId, groupIds)) return { error: INVALID_ID_ERROR };
 
@@ -951,6 +1031,7 @@ export async function addContactToGroups(contactId: string, groupIds: string[]) 
   }
 
   revalidatePath("/contacts");
+  await logActivitySafe(principal.id, { action: "group.members", entityType: "contact", entityId: contactId, contactId: contactId, details: { addedToGroups: newGroupIds.length } });
   revalidatePath("/groups");
   return {
     success: true,
@@ -1195,14 +1276,14 @@ export async function importContacts(rowsRaw: string, sectionId?: string | null)
     let insertedRows: Array<{ id: string; phone: string }> | null = null;
     try {
       insertedRows = await db.query<{ id: string; phone: string }>(
-        `insert into public.contacts (name, phone, phone_hash, email, email_hash, company, tags, tag_hashes, date_saved, notes)
-         select x.name, x.phone, x.phone_hash, x.email, x.email_hash, x.company, x.tags, x.tag_hashes, x.date_saved, x.notes
+        `insert into public.contacts (name, phone, phone_hash, email, email_hash, company, tags, tag_hashes, date_saved, notes, created_by)
+         select x.name, x.phone, x.phone_hash, x.email, x.email_hash, x.company, x.tags, x.tag_hashes, x.date_saved, x.notes, $2::uuid
            from jsonb_to_recordset($1::jsonb) as x(
              name text, phone text, phone_hash text, email text, email_hash text, company text, tags text[],
              tag_hashes text[], date_saved date, notes text
            )
          returning id, phone`,
-        [JSON.stringify(batch)],
+        [JSON.stringify(batch), userId],
       );
     } catch {
       insertedRows = null;

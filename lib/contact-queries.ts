@@ -1,6 +1,12 @@
 import type { QueryResultRow } from "pg";
 
+import { withCanModify } from "@/lib/attribution";
+import type { Principal } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { decryptJson } from "@/lib/encryption";
+import { hasRole } from "@/lib/roles";
+import { FOLLOW_UP_COLUMNS, MEETING_NOTE_COLUMNS } from "@/lib/detail-columns";
+import { messageSenderColumns } from "@/lib/message-status";
 import { withDecryptedAnalysis } from "@/lib/pii";
 import { PORTFOLIO_UPDATE_COLUMNS, type PortfolioUpdate } from "@/lib/portfolio-types";
 import { PROSPECT_SCORE_COLUMNS, type ProspectScore } from "@/lib/prospect-score-types";
@@ -24,6 +30,54 @@ export const CONTACT_GROUPS_COLUMN = `coalesce(
   '[]'::json
 ) as contact_groups`;
 
+/** One line of a contact's History card (admins and super admins). */
+export type ContactHistoryEntry = {
+  id: number;
+  occurred_at: string;
+  action: string;
+  outcome: string;
+  actor_name: string | null;
+  actor_role: string | null;
+  /** A short summary, e.g. "changed: phone, email" (no personal values). */
+  summary: string | null;
+};
+
+const HISTORY_LIMIT = 30;
+
+/** A short, value-free summary of an entry's details for the History card. */
+function historySummary(action: string, details: unknown): string | null {
+  let parsed: Record<string, unknown> | null;
+  try {
+    parsed = decryptJson<Record<string, unknown>>(details);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  if (action === "contact.update" && parsed.changes && typeof parsed.changes === "object") {
+    return `changed: ${Object.keys(parsed.changes).join(", ").replace(/_/g, " ")}`;
+  }
+  if (action === "contact.tags_change") {
+    return parsed.added ? `added tag ${String(parsed.added)}` : parsed.removed ? `removed tag ${String(parsed.removed)}` : null;
+  }
+  if (action === "contact.score_set") return parsed.score == null ? "manual score removed" : `score ${String(parsed.score)}`;
+  if (action.startsWith("follow_up.") && parsed.dueDate) return `due ${String(parsed.dueDate)}`;
+  return null;
+}
+
+/** The latest activity on one contact, newest first. */
+async function loadContactHistory(contactId: string): Promise<ContactHistoryEntry[]> {
+  const rows = await db.query<Omit<ContactHistoryEntry, "summary"> & { details: string | null }>(
+    `select l.id, l.occurred_at, l.action, l.outcome, l.actor_role, l.details,
+            (select coalesce(nullif(u.name, ''), u.email) from public.crm_users u where u.id = l.actor_id) as actor_name
+       from public.activity_log l
+      where l.contact_id = $1
+      order by l.occurred_at desc, l.id desc
+      limit ${HISTORY_LIMIT}`,
+    [contactId],
+  );
+  return rows.map(({ details, ...row }) => ({ ...row, summary: historySummary(row.action, details) }));
+}
+
 export type DetailContact = ContactRow & {
   whatsapp_summary: string | null;
   whatsapp_summary_generated_at: string | null;
@@ -46,14 +100,18 @@ export type ContactDetailData = {
   initialProspectScore: ProspectScore | undefined;
   prospectScoreError: string | null;
   initialUnreadCount: number;
+  /** The contact's activity (admins and super admins only; null for users or when it could not load). */
+  history: ContactHistoryEntry[] | null;
 };
 
 /**
  * Loads a contact and every section of its detail screen. Returns null when the
  * contact doesn't exist, is deleted, or the id is malformed. Each section loads
  * on its own (in parallel), so one failing query only hides that section.
+ * `principal` decides which notes, follow-ups and portfolio updates the person
+ * may edit or delete (users: only their own).
  */
-export async function loadContactDetail(id: string): Promise<ContactDetailData | null> {
+export async function loadContactDetail(id: string, principal: Principal): Promise<ContactDetailData | null> {
   let contact: DetailContact | null;
   try {
     contact = await db.maybeOne<DetailContact>(
@@ -79,19 +137,19 @@ export async function loadContactDetail(id: string): Promise<ContactDetailData |
 
   const [notes, followUps, messages, portfolioUpdates, prospectScore, unreadCounts, section] = await Promise.all([
     load<MeetingNote>(
-      `select id, note, created_at from public.interactions
-        where contact_id = $1 and type = 'meeting' and deleted_at is null
-        order by created_at desc`,
+      `select ${MEETING_NOTE_COLUMNS} from public.interactions i
+        where i.contact_id = $1 and i.type = 'meeting' and i.deleted_at is null
+        order by i.created_at desc`,
     ),
     load<FollowUp>(
-      `select id, due_date, message, is_done, created_at from public.follow_ups
-        where contact_id = $1 and deleted_at is null
-        order by is_done asc, due_date asc, created_at asc`,
+      `select ${FOLLOW_UP_COLUMNS} from public.follow_ups f
+        where f.contact_id = $1 and f.deleted_at is null
+        order by f.is_done asc, f.due_date asc, f.created_at asc`,
     ),
     load<WhatsAppMessage>(
-      `select * from public.whatsapp_messages
-        where contact_id = $1 and deleted_at is null
-        order by sent_at asc`,
+      `select m.*, ${messageSenderColumns("m")} from public.whatsapp_messages m
+        where m.contact_id = $1 and m.deleted_at is null
+        order by m.sent_at asc`,
     ),
     load<PortfolioUpdate>(
       `select ${PORTFOLIO_UPDATE_COLUMNS} from public.portfolio_updates
@@ -102,24 +160,31 @@ export async function loadContactDetail(id: string): Promise<ContactDetailData |
     getUnreadCountsByContact(),
     loadContactSection(id),
   ]);
+  const history = hasRole(principal.role, "admin") ? await loadContactHistory(id).catch(() => null) : null;
 
   const score = prospectScore.data[0];
 
   return {
     contact,
     section,
-    initialNotes: notes.error ? [] : notes.data,
+    initialNotes: notes.error ? [] : withCanModify(notes.data, principal),
     notesError: notes.error ? "Meeting notes could not be loaded." : null,
-    initialFollowUps: followUps.error ? [] : followUps.data,
+    initialFollowUps: followUps.error ? [] : withCanModify(followUps.data, principal),
     followUpsError: followUps.error ? "Follow-ups could not be loaded." : null,
     initialWhatsAppMessages: messages.error ? [] : messages.data,
     whatsAppMessagesError: messages.error ? "WhatsApp messages could not be loaded." : null,
     initialWhatsAppSummary: contact.whatsapp_summary ?? null,
     initialWhatsAppSummaryGeneratedAt: contact.whatsapp_summary_generated_at ?? null,
-    initialPortfolioUpdates: portfolioUpdates.error ? [] : portfolioUpdates.data.map(withDecryptedAnalysis),
+    initialPortfolioUpdates: portfolioUpdates.error
+      ? []
+      : withCanModify(
+          portfolioUpdates.data.map(withDecryptedAnalysis).map((u) => ({ ...u, created_by: u.created_by ?? null })),
+          principal,
+        ),
     portfolioUpdatesError: portfolioUpdates.error ? "Portfolio updates could not be loaded." : null,
     initialProspectScore: prospectScore.error || !score ? undefined : score,
     prospectScoreError: prospectScore.error ? "The prospect score could not be loaded." : null,
     initialUnreadCount: unreadCounts[contact.id] ?? 0,
+    history,
   };
 }

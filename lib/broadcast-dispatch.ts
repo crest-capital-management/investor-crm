@@ -580,7 +580,13 @@ async function sendToRecipient(
   if (recipient.contact_id) {
     const { error: logError } = await insertOutboundMessage(
       // The header file shows in the chat history with the text.
-      { contact_id: recipient.contact_id, message_text: messageToSend, media_url: prepared.metaTemplate?.header?.mediaUrl ?? null },
+      {
+        contact_id: recipient.contact_id,
+        message_text: messageToSend,
+        media_url: prepared.metaTemplate?.header?.mediaUrl ?? null,
+        sent_by: null,
+        origin: "broadcast",
+      },
       wamid,
     );
     if (logError) {

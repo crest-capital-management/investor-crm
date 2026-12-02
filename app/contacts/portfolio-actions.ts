@@ -1,6 +1,8 @@
 "use server";
 
-import { requireActionAuth } from "@/lib/auth";
+import { logActivitySafe } from "@/lib/activity";
+import { canModifyOwn, NOT_YOURS_ERROR, withCanModify } from "@/lib/attribution";
+import { requireActionAuth, type Principal } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { encryptField, encryptJson } from "@/lib/encryption";
 import { withDecryptedAnalysis } from "@/lib/pii";
@@ -61,7 +63,7 @@ export async function createPortfolioUpdate(
   mimeType: string,
   size: number,
 ): Promise<{ id: string } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -70,11 +72,12 @@ export async function createPortfolioUpdate(
 
   try {
     const data = await db.one<{ id: string }>(
-      `insert into public.portfolio_updates (contact_id, file_path, file_name, mime_type, size_bytes, source)
-       values ($1, $2, $3, $4, $5, 'file')
+      `insert into public.portfolio_updates (contact_id, file_path, file_name, mime_type, size_bytes, source, created_by)
+       values ($1, $2, $3, $4, $5, 'file', $6)
        returning id`,
-      [id, encryptField(path), encryptField(fileName), mimeType || null, size],
+      [id, encryptField(path), encryptField(fileName), mimeType || null, size, principal.id],
     );
+    await logActivitySafe(principal.id, { action: "portfolio.create", entityType: "portfolio", entityId: data.id, contactId: id });
     return { id: data.id };
   } catch {
     return { error: "The update could not be saved." };
@@ -87,7 +90,7 @@ export async function createPortfolioUpdateFromText(
   text: string,
   title: string,
 ): Promise<{ id: string } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -110,11 +113,12 @@ export async function createPortfolioUpdateFromText(
 
   try {
     const data = await db.one<{ id: string }>(
-      `insert into public.portfolio_updates (contact_id, title, file_path, file_name, mime_type, size_bytes, source)
-       values ($1, $2, $3, $4, 'text/plain', $5, 'paste')
+      `insert into public.portfolio_updates (contact_id, title, file_path, file_name, mime_type, size_bytes, source, created_by)
+       values ($1, $2, $3, $4, 'text/plain', $5, 'paste', $6)
        returning id`,
-      [id, encryptField(cleanTitle || null), encryptField(path), encryptField(fileName), Buffer.byteLength(body, "utf8")],
+      [id, encryptField(cleanTitle || null), encryptField(path), encryptField(fileName), Buffer.byteLength(body, "utf8"), principal.id],
     );
+    await logActivitySafe(principal.id, { action: "portfolio.create", entityType: "portfolio", entityId: data.id, contactId: id });
     return { id: data.id };
   } catch {
     await removePortfolioFile(path);
@@ -209,15 +213,33 @@ function asOfDate(value: string | null): string | null {
 }
 
 export async function deletePortfolioUpdate(updateId: string): Promise<{ success: true } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(updateId)) return { error: INVALID_ID_ERROR };
 
+  let update: { contact_id: string; created_by: string | null } | null;
+  try {
+    update = await db.maybeOne<{ contact_id: string; created_by: string | null }>(
+      "select contact_id, created_by from public.portfolio_updates where id = $1 and deleted_at is null",
+      [updateId],
+    );
+  } catch {
+    return { error: "The update could not be deleted." };
+  }
+  if (!update) return { error: "The update could not be found." };
+  // Users may delete only updates they added; admins and super admins any.
+  if (!canModifyOwn(principal, update.created_by)) return { error: NOT_YOURS_ERROR };
   try {
     await db.execute("update public.portfolio_updates set deleted_at = $2 where id = $1", [updateId, new Date().toISOString()]);
   } catch {
     return { error: "The update could not be deleted." };
   }
+  await logActivitySafe(principal.id, {
+    action: "portfolio.delete",
+    entityType: "portfolio",
+    entityId: updateId,
+    contactId: update.contact_id,
+  });
   return { success: true };
 }
 
@@ -225,7 +247,7 @@ export async function deletePortfolioUpdate(updateId: string): Promise<{ success
 export async function listPortfolioUpdates(
   contactId: string,
 ): Promise<{ updates: PortfolioUpdate[] } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
 
@@ -237,8 +259,13 @@ export async function listPortfolioUpdates(
         order by created_at desc`,
       [contactId.trim()],
     );
-    return { updates: updates.map(withDecryptedAnalysis) };
+    return { updates: withPortfolioCanModify(updates.map(withDecryptedAnalysis), principal) };
   } catch {
     return { error: "Portfolio updates could not be loaded." };
   }
+}
+
+/** Adds who-may-delete to each update, for the signed-in person (the delete action checks again). */
+function withPortfolioCanModify(updates: PortfolioUpdate[], principal: Principal): PortfolioUpdate[] {
+  return withCanModify(updates.map((u) => ({ ...u, created_by: u.created_by ?? null })), principal);
 }

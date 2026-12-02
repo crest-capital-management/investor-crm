@@ -33,26 +33,27 @@ function failure(err: unknown, fallback: string): { error: string } {
 
 /** Adds a section at the end of the tab row. */
 export async function createSection(name: string): Promise<Result> {
-  const { error: authError } = await requireActionRole(minRole("sections.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("sections.manage"));
   if (authError) return { error: "Unauthorized" };
   const clean = cleanName(name);
   if (typeof clean !== "string") return clean;
 
   try {
     await db.execute(
-      `insert into public.contact_sections (name, sort_order)
-       select $1, coalesce(max(sort_order), 0) + 1 from public.contact_sections`,
-      [clean],
+      `insert into public.contact_sections (name, sort_order, created_by)
+       select $1, coalesce(max(sort_order), 0) + 1, $2 from public.contact_sections`,
+      [clean, principal.id],
     );
   } catch (err) {
     return failure(err, "The section could not be added.");
   }
+  await logActivitySafe(principal.id, { action: "section.create", entityType: "section", entityId: null, contactId: null, details: { name: clean } });
   refresh();
   return { success: true };
 }
 
 export async function renameSection(id: string, name: string): Promise<Result> {
-  const { error: authError } = await requireActionRole(minRole("sections.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("sections.manage"));
   if (authError) return { error: "Unauthorized" };
   if (!isUuid(id)) return { error: "Unknown section." };
   const clean = cleanName(name);
@@ -64,13 +65,14 @@ export async function renameSection(id: string, name: string): Promise<Result> {
   } catch (err) {
     return failure(err, "The section could not be renamed.");
   }
+  await logActivitySafe(principal.id, { action: "section.rename", entityType: "section", entityId: id, contactId: null, details: { name: clean } });
   refresh();
   return { success: true };
 }
 
 /** Deletes a section that has no contacts (deleted contacts are moved to "no section"). */
 export async function deleteSection(id: string): Promise<Result> {
-  const { error: authError } = await requireActionRole(minRole("sections.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("sections.manage"));
   if (authError) return { error: "Unauthorized" };
   if (!isUuid(id)) return { error: "Unknown section." };
 
@@ -92,6 +94,7 @@ export async function deleteSection(id: string): Promise<Result> {
   } catch (err) {
     return failure(err, "The section could not be deleted.");
   }
+  await logActivitySafe(principal.id, { action: "section.delete", entityType: "section", entityId: id, contactId: null });
   refresh();
   return { success: true };
 }

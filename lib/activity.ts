@@ -39,12 +39,45 @@ export const ACTIVITY_ACTIONS = [
   "backup.restore",
   "export.contacts",
   // Contacts
+  "contact.create",
+  "contact.update",
+  "contact.view",
+  "contact.tags_change",
+  "contact.score_set",
   "contact.delete",
   "contact.import",
   "contact.bulk_tags",
   "contact.bulk_update",
   "contact.section_move",
+  // Notes, follow-ups, portfolio updates
+  "note.create",
+  "note.update",
+  "note.delete",
+  "follow_up.create",
+  "follow_up.complete",
+  "follow_up.update",
+  "follow_up.delete",
+  "portfolio.create",
+  "portfolio.delete",
+  // WhatsApp (one contact)
+  "message.send",
+  "message.template_send",
+  "message.media_send",
+  "message.resend",
+  // Groups, sections, templates
+  "group.create",
+  "group.update",
+  "group.delete",
+  "group.members",
+  "section.create",
+  "section.rename",
+  "section.delete",
+  "template.create",
+  "template.update",
+  "template.delete",
+  "template.sync",
   // Broadcasts
+  "broadcast.create",
   "broadcast.send",
   "broadcast.schedule",
   "broadcast.delete",
@@ -116,6 +149,23 @@ export async function logActivity(actorId: string | null, entry: ActivityEntry, 
       request.userAgent ? request.userAgent.slice(0, MAX_USER_AGENT) : null,
     ],
   );
+}
+
+// contact.view is logged at most once per person, per contact, per 15 minutes
+// (kept in memory, like the login lockout; a restart only means one extra entry).
+const VIEW_THROTTLE_MS = 15 * 60 * 1000;
+const lastViews = new Map<string, number>();
+
+/** Records that someone opened a contact (throttled; never blocks the page). */
+export async function logContactView(actorId: string, contactId: string): Promise<void> {
+  const key = `${actorId}:${contactId}`;
+  const now = Date.now();
+  if (now - (lastViews.get(key) ?? 0) < VIEW_THROTTLE_MS) return;
+  lastViews.set(key, now);
+  if (lastViews.size > 5000) {
+    for (const [k, at] of lastViews) if (now - at >= VIEW_THROTTLE_MS) lastViews.delete(k);
+  }
+  await logActivitySafe(actorId, { action: "contact.view", entityType: "contact", entityId: contactId, contactId });
 }
 
 /** Writes one entry; a failure is reported in the server log and never reaches the user. */

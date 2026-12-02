@@ -82,6 +82,8 @@ export async function sendButtonAutoReply(
           contact_id: args.contactId,
           message_text: rule.caption,
           media_url: `${SITE_URL}${rule.file}`,
+          sent_by: null,
+          origin: "auto_reply",
         },
         response.messages?.[0]?.id,
       );
