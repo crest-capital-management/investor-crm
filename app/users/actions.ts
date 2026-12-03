@@ -36,11 +36,13 @@ const NO_SUCH_USER = "That login could not be found.";
 type Target = { id: string; email: string; role: Role; status: "active" | "disabled" };
 
 /**
- * The login to change, locked for this transaction. When the change would
- * remove a super admin, every active super admin is locked too, so two changes
- * at once can't leave none.
+ * The login to change, locked for this transaction. The active super admins are
+ * locked first, always in the same order, so two super admins changing two
+ * different super admins at once wait for each other instead of deadlocking,
+ * and together they can't leave none.
  */
 async function lockTarget(tx: Queryable, userId: string): Promise<Target | null> {
+  await lockSuperAdmins(tx);
   const row = await tx.maybeOne<Target>(
     "select id, email, role, status from public.crm_users where id = $1 for update",
     [userId],
@@ -48,12 +50,17 @@ async function lockTarget(tx: Queryable, userId: string): Promise<Target | null>
   return row && isRole(row.role) ? row : null;
 }
 
-/** True when another active super admin than `userId` exists (locks them). */
-async function anotherSuperAdmin(tx: Queryable, userId: string): Promise<boolean> {
+/** Locks every active super admin, in id order; returns their ids. */
+async function lockSuperAdmins(tx: Queryable): Promise<string[]> {
   const rows = await tx.query<{ id: string }>(
     "select id from public.crm_users where role = 'super_admin' and status = 'active' order by id for update",
   );
-  return rows.some((row) => row.id !== userId);
+  return rows.map((row) => row.id);
+}
+
+/** True when another active super admin than `userId` exists (already locked by lockTarget). */
+async function anotherSuperAdmin(tx: Queryable, userId: string): Promise<boolean> {
+  return (await lockSuperAdmins(tx)).some((id) => id !== userId);
 }
 
 /** Checks the caller is a super admin and the target is someone else: the caller, or what is wrong. */

@@ -37,7 +37,8 @@ What goes live (no database change: everything it needs came with migration
    "Signed out everywhere", "Password reset", "Access given", "Access removed",
    "Access copied from another user"; new filter group "Access given or removed".
 8. **Backups** now include who was given what (`user_access_grants`). A restore
-   puts it back, skipping entries for logins that no longer exist. Restoring a
+   puts it back, skipping entries for logins that no longer exist, are switched
+   off or are no longer users. Restoring a
    backup made before this release empties the access lists (as it does for any
    table the backup lacks).
 

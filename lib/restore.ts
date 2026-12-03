@@ -131,9 +131,13 @@ export async function replaceAllData(
         [tables.map((t) => t.table)],
       );
 
-      // Rows of logins that don't exist here are left out (logins are never restored).
+      // Rows of logins that can't hold them here are left out (logins are never
+      // restored): logins that no longer exist, and, as access is only for active
+      // users (app/users/access-actions.ts), admins and switched-off logins.
       const logins = new Set(
-        (await tx.query<{ id: string }>("select id from public.crm_users")).map((row) => row.id),
+        (
+          await tx.query<{ id: string }>("select id from public.crm_users where role = 'user' and status = 'active'")
+        ).map((row) => row.id),
       );
       const rowsFor = (table: string) => {
         const rows = backup.data[table] ?? [];

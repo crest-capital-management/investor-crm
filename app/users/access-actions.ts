@@ -49,13 +49,21 @@ export async function listAccessUsers(): Promise<Result<{ users: AccessUser[] }>
   }
 }
 
-/** True when every id is an active login with the user role. */
+/**
+ * True when every id is an active login with the user role. The logins are
+ * locked (for share) until the transaction ends, so switching one off or
+ * making it an admin (which remove its access, app/users/actions.ts) waits
+ * for the grant instead of running in between and leaving access behind.
+ */
 async function allAreActiveUsers(q: Queryable, userIds: string[]): Promise<boolean> {
-  const { n } = await q.one<{ n: number }>(
-    "select count(*)::int as n from public.crm_users where id = any($1::uuid[]) and role = 'user' and status = 'active'",
+  const rows = await q.query<{ id: string }>(
+    `select id from public.crm_users
+      where id = any($1::uuid[]) and role = 'user' and status = 'active'
+      order by id
+        for share`,
     [userIds],
   );
-  return n === userIds.length;
+  return rows.length === userIds.length;
 }
 
 /** The targets that exist, as the values stored in the grant's column. */

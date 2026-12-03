@@ -52,6 +52,10 @@ export async function proxy(request: NextRequest) {
       const denied = NextResponse.json({ error: "Unauthorized" }, { status: 401 });
       return ended ? clearSession(request, denied) : denied;
     }
+    // A temporary password (Users page) must be replaced first: no data until then.
+    if (session?.mustChangePassword && !PUBLIC_API.test(pathname)) {
+      return NextResponse.json({ error: "Choose your own password first (My Profile)." }, { status: 403 });
+    }
     const needed = API_MIN_ROLE.find(([pattern]) => pattern.test(pathname))?.[1];
     if (needed && role && !hasRole(role, needed)) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -71,9 +75,13 @@ export async function proxy(request: NextRequest) {
 
   // Signed in with a temporary password (given on the Users page): every page
   // leads to My Profile until they choose their own (admin-hierarchy-plan.md §5.4).
-  // Only page loads are sent there; My Profile's own actions (POST) must still work.
-  if (session?.mustChangePassword && isProtectedRoute && pathname !== "/my-profile" && request.method === "GET") {
-    return NextResponse.redirect(new URL("/my-profile", request.url));
+  // Page loads are sent there; anything else (server actions posted to another
+  // page) is refused. My Profile's own actions (POST to /my-profile) still work.
+  if (session?.mustChangePassword && isProtectedRoute && pathname !== "/my-profile") {
+    if (request.method === "GET" || request.method === "HEAD") {
+      return NextResponse.redirect(new URL("/my-profile", request.url));
+    }
+    return new NextResponse("Choose your own password first (My Profile).", { status: 403 });
   }
 
   // Content-Security-Policy with a fresh nonce (lib/csp.ts). Next.js reads the

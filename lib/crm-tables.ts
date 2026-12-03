@@ -15,7 +15,7 @@ export const CRM_TABLES: ReadonlyArray<{
   optional?: boolean;
   /**
    * Rows belong to a login (user_id). Logins are never restored, so a restore
-   * skips rows whose login no longer exists in this database.
+   * skips rows whose login no longer exists here, or is no longer an active user.
    */
   perLogin?: boolean;
 }> = [
