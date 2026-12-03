@@ -81,7 +81,7 @@ export async function proxy(request: NextRequest) {
     if (request.method === "GET" || request.method === "HEAD") {
       return NextResponse.redirect(new URL("/my-profile", request.url));
     }
-    return new NextResponse("Choose your own password first (My Profile).", { status: 403 });
+    return NextResponse.json({ error: "Choose your own password first (My Profile)." }, { status: 403 });
   }
 
   // Content-Security-Policy with a fresh nonce (lib/csp.ts). Next.js reads the

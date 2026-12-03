@@ -127,7 +127,7 @@ export function UserAccessManager({
                     ? groups
                     : tags.map((tag) => ({ id: tag, name: tag }))
               }
-              given={new Set(grants.filter((g) => g.type === tab).map((g) => g.label))}
+              given={new Set(grants.filter((g) => g.type === tab).map((g) => g.targetId))}
               onGive={(ids) =>
                 run(() => grantAccess([user.id], tab, ids), () => `Given ${ids.length} ${tab}${ids.length === 1 ? "" : "s"}`)
               }
@@ -196,13 +196,13 @@ function ChecklistAdder({
 }: {
   type: GrantType;
   options: Option[];
-  /** Labels already given (sections, groups and tags are listed by name). */
-  given: Set<string>;
+  /** Ids already given (section and group ids; tag names are the tags' ids). Never names: two may share one. */
+  given: Set<string | null>;
   working: boolean;
   onGive: (ids: string[]) => Promise<boolean>;
 }) {
   const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const available = options.filter((o) => !given.has(o.name));
+  const available = options.filter((o) => !given.has(o.id));
   const word = type === "section" ? "sections" : type === "group" ? "groups" : "tags";
 
   if (options.length === 0) return <p className="text-sm text-muted-foreground">There are no {word} yet.</p>;

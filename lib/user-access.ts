@@ -24,6 +24,12 @@ export type UserGrant = {
   label: string;
   /** Contact grants: the contact's id, for a link. */
   contactId: string | null;
+  /**
+   * What was given, as the Access page's pickers identify it: the section or
+   * group id, the tag name, the contact id. Null for a tag no longer in the list.
+   * Compared by this, never by the label (two sections may share a name).
+   */
+  targetId: string | null;
   grantedAt: string;
   grantedBy: string | null;
 };
@@ -124,11 +130,20 @@ export async function loadUserGrants(userId: string): Promise<UserGrant[]> {
     else if (type === "section") label = row.section_name ?? "(removed section)";
     else if (type === "group") label = row.group_deleted ? `${row.group_name ?? "Group"} (deleted)` : (row.group_name ?? "(removed group)");
     else label = tags.get(row.tag_hash ?? "") ?? "(a tag no longer in the list)";
+    const targetId =
+      type === "contact"
+        ? row.contact_id
+        : type === "section"
+          ? row.section_id
+          : type === "group"
+            ? row.group_id
+            : (tags.get(row.tag_hash ?? "") ?? null);
     return {
       id: row.id,
       type,
       label,
       contactId: type === "contact" && !row.contact_deleted ? row.contact_id : null,
+      targetId,
       grantedAt: row.granted_at,
       grantedBy: row.granted_by_name || row.granted_by_email,
     };
