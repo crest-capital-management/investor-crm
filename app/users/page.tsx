@@ -4,6 +4,7 @@ import Link from "next/link";
 import { KeyRound } from "lucide-react";
 import { AddUserDialog } from "@/components/users/add-user-dialog";
 import { UserActionsMenu } from "@/components/users/user-actions-menu";
+import { VisibleContactsCount, VisibleCountsProvider } from "@/components/users/visible-counts";
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { can, minRole } from "@/lib/permissions";
@@ -22,7 +23,6 @@ type UserRow = {
   must_change_password: boolean;
   last_login_at: string | null;
   last_active_at: string | null;
-  visible_contacts: number | null;
   messages_7d: number;
   contact_grants: number;
   section_grants: number;
@@ -74,8 +74,6 @@ export default async function UsersPage() {
     rows = await db.query<UserRow>(
       `select u.id, u.email, u.name, u.role, u.status, u.must_change_password, u.last_login_at,
               (select max(l.occurred_at) from public.activity_log l where l.actor_id = u.id) as last_active_at,
-              case when u.role = 'user' and u.status = 'active'
-                   then (select count(*)::int from public.visible_contact_ids(u.id)) end as visible_contacts,
               (select count(*)::int from public.whatsapp_messages m
                 where m.sent_by = u.id and m.direction = 'out' and m.created_at > now() - interval '7 days') as messages_7d,
               (select count(*)::int from public.user_access_grants g where g.user_id = u.id and g.contact_id is not null) as contact_grants,
@@ -127,6 +125,10 @@ export default async function UsersPage() {
             </tr>
           </thead>
           <tbody>
+            {/* The contact counts load after the page shows (Sharath's review, PR #39): the list never waits for them. */}
+            <VisibleCountsProvider
+              userIds={rows.filter((row) => row.role === "user" && row.status === "active").map((row) => row.id)}
+            >
             {rows.map((row) => {
               const role = isRole(row.role) ? row.role : "user";
               const isMe = row.id === principal.id;
@@ -172,7 +174,7 @@ export default async function UsersPage() {
                     ) : (
                       <>
                         <Link href={`/users/${row.id}/access`} className="font-medium underline underline-offset-2">
-                          {(row.visible_contacts ?? 0).toLocaleString("en-IN")} contact{row.visible_contacts === 1 ? "" : "s"}
+                          <VisibleContactsCount userId={row.id} />
                         </Link>
                         <p className="text-xs text-muted-foreground">{grantSummary(row)}</p>
                       </>
@@ -188,6 +190,7 @@ export default async function UsersPage() {
                 </tr>
               );
             })}
+            </VisibleCountsProvider>
           </tbody>
         </table>
       </div>

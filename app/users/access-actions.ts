@@ -234,6 +234,38 @@ export async function getContactAccess(contactId: string): Promise<Result<{ entr
   }
 }
 
+// More than any team will have; the Users page sends its active users at once.
+const MAX_COUNT_USERS = 500;
+
+/**
+ * How many contacts each of `userIds` can see, for the Users page's "Can see"
+ * column. Loaded by the browser after the page shows (components/users/
+ * visible-counts.tsx), so the list itself never waits for it: each count runs
+ * public.visible_contact_ids(), which reads contacts, grants and group
+ * memberships. A time limit keeps a slow count from holding a connection.
+ */
+export async function getVisibleContactCounts(userIds: string[]): Promise<Result<{ counts: Record<string, number> }>> {
+  if (!(await authorise())) return { error: "Unauthorized" };
+  if (!Array.isArray(userIds) || userIds.length > MAX_COUNT_USERS || hasInvalidId(userIds)) return { error: INVALID_ID_ERROR };
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return { success: true, counts: {} };
+  try {
+    const rows = await db.tx(async (tx) => {
+      await tx.execute("set local statement_timeout = '15s'");
+      return tx.query<{ id: string; n: number }>(
+        `select u.id, (select count(*)::int from public.visible_contact_ids(u.id)) as n
+           from public.crm_users u
+          where u.id = any($1::uuid[]) and u.role = 'user' and u.status = 'active'`,
+        [ids],
+      );
+    });
+    return { success: true, counts: Object.fromEntries(rows.map((row) => [row.id, row.n])) };
+  } catch (err) {
+    console.error("[access] could not count visible contacts:", err instanceof Error ? err.message : err);
+    return { error: "The counts could not be loaded." };
+  }
+}
+
 const SEARCH_LIMIT = 20;
 
 /** Contacts matching a search (name, phone, email, company), for the Access page's "give a contact". */
