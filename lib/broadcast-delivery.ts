@@ -1,3 +1,4 @@
+// scope: admin-only: broadcast pages need broadcasts.manage.
 import { db } from "@/lib/db";
 
 /** What WhatsApp reported after a broadcast was accepted for sending. */

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { clearAllRowsCache } from "@/lib/use-all-rows";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -12,6 +13,7 @@ export function LogoutButton() {
 
   async function handleLogout() {
     setIsLoggingOut(true);
+    clearAllRowsCache(); // the next person on this tab must not see these lists
     await signOut({ redirect: false });
     router.replace("/login");
     router.refresh();

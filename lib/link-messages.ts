@@ -1,3 +1,4 @@
+// scope: system: attaches messages from a number to the contact just saved with that number.
 import { db } from "@/lib/db";
 import { phoneHash } from "@/lib/pii";
 import { normalizeToLocalPhone } from "@/lib/whatsapp";

@@ -1,3 +1,4 @@
+// scope: system: runs from the WhatsApp webhook.
 import { db } from "@/lib/db";
 import { sendWhatsAppMediaMessage } from "@/lib/whatsapp";
 import { insertOutboundMessage } from "@/lib/message-status";

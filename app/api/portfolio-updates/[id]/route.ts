@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isUuid } from "@/lib/sql";
-import { getOwnerSessionId } from "@/lib/auth";
+import { contactScope } from "@/lib/access";
+import { getPrincipal } from "@/lib/auth";
 import { createSignedPortfolioUrl } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
@@ -12,17 +13,20 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  if (!(await getOwnerSessionId())) {
+  const principal = await getPrincipal();
+  if (!principal) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Only the CRM owner gets here (checked above). A malformed id simply finds no update.
+  // A malformed id, or an update of a contact this person can't see, finds nothing.
   let update: { file_path: string; file_name: string } | null = null;
   try {
+    const params: unknown[] = [id];
     update = isUuid(id)
       ? await db.maybeOne<{ file_path: string; file_name: string }>(
-          "select file_path, file_name from portfolio_updates where id = $1::uuid and deleted_at is null",
-          [id],
+          `select file_path, file_name from portfolio_updates
+            where id = $1::uuid and deleted_at is null and ${contactScope(principal, params, "contact_id")}`,
+          params,
         )
       : null;
   } catch {

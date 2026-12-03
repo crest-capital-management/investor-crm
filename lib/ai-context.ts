@@ -1,3 +1,4 @@
+// scope: checked-by-caller: loadContactHistory is called only after canSeeContact (message-actions, score-actions).
 import { db } from "@/lib/db";
 
 /**

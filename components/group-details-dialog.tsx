@@ -33,9 +33,12 @@ type GroupActions = {
 
 export function GroupDetailsDialog({
   group,
+  canManage = true,
   children,
 }: {
   group: GroupRow;
+  /** False for users: the sheet only shows the group and its members (no edit, add, remove or delete). */
+  canManage?: boolean;
   children: ReactElement | ((actions: GroupActions) => ReactElement);
 }) {
   const router = useRouter();
@@ -252,9 +255,11 @@ export function GroupDetailsDialog({
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Group name</p>
                       <p className="truncate text-base font-medium">{group.name}</p>
                     </div>
-                    <Button type="button" variant="outline" onClick={beginEdit} className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm shrink-0">
-                      Edit
-                    </Button>
+                    {canManage && (
+                      <Button type="button" variant="outline" onClick={beginEdit} className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm shrink-0">
+                        Edit
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <div className="rounded-lg border bg-background px-3.5 py-3 sm:px-4 sm:py-4">
@@ -264,7 +269,7 @@ export function GroupDetailsDialog({
                       <p className="text-base font-medium">{currentGroup.contact_groups.length} contact{currentGroup.contact_groups.length === 1 ? "" : "s"}</p>
                       <p className="whitespace-nowrap text-xs text-muted-foreground sm:text-sm">Contacts in this group</p>
                     </div>
-                    <div className="shrink-0">
+                    {canManage && <div className="shrink-0">
                       <AddContactsToGroupSheet
                         groupId={currentGroup.id}
                         onAdded={(contactGroups) =>
@@ -274,7 +279,7 @@ export function GroupDetailsDialog({
                           }))
                         }
                       />
-                    </div>
+                    </div>}
                   </div>
                 </div>
                 <div className="space-y-2.5 sm:space-y-3">
@@ -286,23 +291,26 @@ export function GroupDetailsDialog({
                     aria-label="Search members"
                     className="h-9 text-sm sm:h-10"
                   />
-                  {currentGroup.contact_groups.length > 0 && (
+                  {canManage && currentGroup.contact_groups.length > 0 && (
                     <div className="flex items-center gap-2.5 sm:gap-3 text-xs sm:text-sm text-muted-foreground">
                       <input ref={memberSelectAllRef} type="checkbox" checked={allVisibleSelected} onChange={toggleVisibleMembers} aria-label="Select visible members" className="size-4 cursor-pointer accent-primary" />
                       <span>Select visible members</span>
                     </div>
                   )}
-                  {selectedMemberIds.size > 0 && (
+                  {canManage && selectedMemberIds.size > 0 && (
                     <div className="flex items-center justify-between rounded-lg border bg-background px-3.5 py-2 sm:px-4 sm:py-2.5">
                       <p className="text-xs sm:text-sm font-medium">{selectedMemberIds.size} contact{selectedMemberIds.size === 1 ? "" : "s"} selected</p>
                       <Button type="button" variant="destructive" size="sm" onClick={() => setConfirmingBulkRemoval(true)} disabled={removingMember} className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm">Remove</Button>
                     </div>
                   )}
-                  {currentGroup.contact_groups.length === 0 ? <p className="text-xs sm:text-sm text-muted-foreground">No contacts in this group.</p> : filteredMembers.length === 0 ? <p className="text-xs sm:text-sm text-muted-foreground">No members found.</p> : <div ref={memberListRef} className="divide-y rounded-lg border">{filteredMembers.map((member) => member.contact ? <div key={member.contact_id} className="flex min-w-0 items-center gap-3 px-3 py-2 sm:py-3"><input type="checkbox" checked={selectedMemberIds.has(member.contact_id)} onChange={() => toggleMember(member.contact_id)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} aria-label={`Select ${member.contact.name}`} className="size-4 shrink-0 cursor-pointer accent-primary" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{member.contact.name}</p><p className="truncate text-xs sm:text-sm text-muted-foreground">{member.contact.phone}</p></div><div className="relative shrink-0"><Button type="button" variant="ghost" size="icon-sm" aria-label={`Actions for ${member.contact.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); setOpenMemberMenu((current) => current === member.contact_id ? null : member.contact_id); }}><MoreHorizontal className="size-4" /></Button>{openMemberMenu === member.contact_id && <div className="absolute top-full right-0 z-[60] mt-1 w-max min-w-40 max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lg"><button type="button" className="flex w-full cursor-pointer items-center whitespace-nowrap rounded-md px-2.5 py-2 text-left outline-none hover:bg-muted" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setOpenMemberMenu(null); setMemberToRemove(member); setConfirmingDelete(true); }}>Remove from Group</button></div>}</div></div> : null)}</div>}
+                  {currentGroup.contact_groups.length === 0 ? <p className="text-xs sm:text-sm text-muted-foreground">No contacts in this group.</p> : filteredMembers.length === 0 ? <p className="text-xs sm:text-sm text-muted-foreground">No members found.</p> : <div ref={memberListRef} className="divide-y rounded-lg border">{filteredMembers.map((member) => member.contact ? <div key={member.contact_id} className="flex min-w-0 items-center gap-3 px-3 py-2 sm:py-3">{canManage && <input type="checkbox" checked={selectedMemberIds.has(member.contact_id)} onChange={() => toggleMember(member.contact_id)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} aria-label={`Select ${member.contact.name}`} className="size-4 shrink-0 cursor-pointer accent-primary" />}<div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{member.contact.name}</p><p className="truncate text-xs sm:text-sm text-muted-foreground">{member.contact.phone}</p></div>{canManage && <div className="relative shrink-0"><Button type="button" variant="ghost" size="icon-sm" aria-label={`Actions for ${member.contact.name}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); setOpenMemberMenu((current) => current === member.contact_id ? null : member.contact_id); }}><MoreHorizontal className="size-4" /></Button>{openMemberMenu === member.contact_id && <div className="absolute top-full right-0 z-[60] mt-1 w-max min-w-40 max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-1 text-sm text-popover-foreground shadow-lg"><button type="button" className="flex w-full cursor-pointer items-center whitespace-nowrap rounded-md px-2.5 py-2 text-left outline-none hover:bg-muted" onPointerDown={(event) => event.stopPropagation()} onClick={() => { setOpenMemberMenu(null); setMemberToRemove(member); setConfirmingDelete(true); }}>Remove from Group</button></div>}</div>}</div> : null)}</div>}
                 </div>
                 {error && <p className="rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
               </div>
               <SheetFooter className="border-t bg-muted/20 px-4 py-3 sm:px-6 sm:py-4">
+                {!canManage ? (
+                  <SheetClose render={<Button variant="outline" className="h-9 px-4 text-sm font-medium sm:h-10" />}>Close</SheetClose>
+                ) : (<>
                 {/* Mobile: Edit Group full-width on top row, Close & Delete Group side-by-side below */}
                 <div className="flex flex-col gap-2 w-full sm:hidden">
                   <Button
@@ -368,6 +376,7 @@ export function GroupDetailsDialog({
                     </Button>
                   </div>
                 </div>
+                </>)}
               </SheetFooter>
             </>
           )}

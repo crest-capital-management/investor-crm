@@ -10,6 +10,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { startOfWeek, subWeeks, addDays, format } from "date-fns";
+import { contactScope } from "@/lib/access";
 import { requireAuth } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { getUserDisplayName } from "@/lib/user";
@@ -165,6 +166,7 @@ export default async function DashboardPage() {
   let dashboardError: string | null = null;
 
   try {
+    const [p1, p2, p3, p4, p5, p6]: unknown[][] = [[], [], [], [eightWeeksAgoIso], [eightWeeksAgoIso], []];
     [
       contacts,
       pendingFollowUps,
@@ -173,49 +175,59 @@ export default async function DashboardPage() {
       completedTrend,
       allInteractions,
     ] = await Promise.all([
-      db.query<ContactItem>(`select id, name, tags from public.contacts where deleted_at is null`),
+      // Users see the numbers for their own contacts only (lib/access.ts).
+      db.query<ContactItem>(
+        `select id, name, tags from public.contacts where deleted_at is null and ${contactScope(principal, p1, "id")}`,
+        p1,
+      ),
       // Only the first 8 of each are shown, so fetch just those.
       db.query<FollowUpRecord>(
         `select id, contact_id, due_date, message, is_done, created_at
          from public.follow_ups
-         where is_done = false and deleted_at is null
+         where is_done = false and deleted_at is null and ${contactScope(principal, p2, "contact_id")}
          order by due_date asc
          limit 8`,
+        p2,
       ),
       db.query<InteractionRecord>(
         `select id, contact_id, type, note, created_at
          from public.interactions
-         where deleted_at is null
+         where deleted_at is null and ${contactScope(principal, p3, "contact_id")}
          order by created_at desc
          limit 8`,
+        p3,
       ),
       db.query<{ id: string; created_at: string; is_done: boolean; due_date: string }>(
         `select id, created_at, is_done, due_date::text as due_date from public.follow_ups
-         where deleted_at is null and created_at >= $1`,
-        [eightWeeksAgoIso],
+         where deleted_at is null and created_at >= $1 and ${contactScope(principal, p4, "contact_id")}`,
+        p4,
       ),
       db.query<{ id: string; created_at: string }>(
         `select id, created_at from public.interactions
-         where type = 'follow_up' and deleted_at is null and created_at >= $1`,
-        [eightWeeksAgoIso],
+         where type = 'follow_up' and deleted_at is null and created_at >= $1 and ${contactScope(principal, p5, "contact_id")}`,
+        p5,
       ),
       // Only each contact's latest interaction is used, so let the database pick it.
       db.query<{ contact_id: string; created_at: string }>(
         `select contact_id, max(created_at) as created_at
          from public.interactions
-         where deleted_at is null and contact_id is not null
+         where deleted_at is null and contact_id is not null and ${contactScope(principal, p6, "contact_id")}
          group by contact_id`,
+        p6,
       ),
     ]);
 
+    const countParams: unknown[] = [todayStr, thirtyDaysAgoIso];
+    const countScope = contactScope(principal, countParams, "contact_id");
     const counts = await db.one<{ pending: number; overdue: number; recent: number }>(
       `select
-         (select count(*)::int from public.follow_ups where is_done = false and deleted_at is null) as pending,
          (select count(*)::int from public.follow_ups
-            where is_done = false and deleted_at is null and due_date < $1::date) as overdue,
+            where is_done = false and deleted_at is null and ${countScope}) as pending,
+         (select count(*)::int from public.follow_ups
+            where is_done = false and deleted_at is null and due_date < $1::date and ${countScope}) as overdue,
          (select count(*)::int from public.interactions
-            where deleted_at is null and created_at >= $2::timestamptz) as recent`,
-      [todayStr, thirtyDaysAgoIso],
+            where deleted_at is null and created_at >= $2::timestamptz and ${countScope}) as recent`,
+      countParams,
     );
 
     pendingCount = counts.pending;

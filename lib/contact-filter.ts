@@ -1,3 +1,4 @@
+// scope: checked-by-caller: every caller passes a `where` that includes contactScope.
 import { db } from "@/lib/db";
 import { matchesSearch, sortByName } from "@/lib/pii";
 

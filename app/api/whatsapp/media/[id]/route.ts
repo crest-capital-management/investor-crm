@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { isUuid } from "@/lib/sql";
-import { getOwnerSessionId } from "@/lib/auth";
+import { contactScope } from "@/lib/access";
+import { getPrincipal } from "@/lib/auth";
 import { storeInboundWhatsAppMedia } from "@/lib/inbound-media";
 import { metaMediaIdFrom } from "@/lib/media-ref";
 import { createSignedMediaUrl, mediaStoragePathFromUrl } from "@/lib/storage";
@@ -26,17 +27,20 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  if (!(await getOwnerSessionId())) {
+  const principal = await getPrincipal();
+  if (!principal) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Only the CRM owner gets here (checked above). A malformed id simply finds no message.
+  // A malformed id, or a message of a contact this person can't see, finds nothing.
   let message: { id: string; media_url: string | null } | null = null;
   try {
+    const params: unknown[] = [id];
     message = isUuid(id)
       ? await db.maybeOne<{ id: string; media_url: string | null }>(
-          "select id, media_url from whatsapp_messages where id = $1::uuid and deleted_at is null",
-          [id],
+          `select id, media_url from whatsapp_messages
+            where id = $1::uuid and deleted_at is null and ${contactScope(principal, params, "contact_id")}`,
+          params,
         )
       : null;
   } catch {

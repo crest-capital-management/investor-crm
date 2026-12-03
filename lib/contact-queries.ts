@@ -1,5 +1,6 @@
 import type { QueryResultRow } from "pg";
 
+import { canSeeContact } from "@/lib/access";
 import { withCanModify } from "@/lib/attribution";
 import type { Principal } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -126,6 +127,8 @@ export async function loadContactDetail(id: string, principal: Principal): Promi
     contact = null;
   }
   if (!contact) return null;
+  // A contact the person may not see is "not found", like a missing one.
+  if (!(await canSeeContact(principal, id).catch(() => false))) return null;
 
   async function load<T extends QueryResultRow>(sql: string): Promise<{ data: T[]; error: unknown }> {
     try {
@@ -157,7 +160,7 @@ export async function loadContactDetail(id: string, principal: Principal): Promi
         order by created_at desc`,
     ),
     load<ProspectScore>(`select ${PROSPECT_SCORE_COLUMNS} from public.contacts where id = $1`),
-    getUnreadCountsByContact(),
+    getUnreadCountsByContact(principal),
     loadContactSection(id),
   ]);
   const history = hasRole(principal.role, "admin") ? await loadContactHistory(id).catch(() => null) : null;

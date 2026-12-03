@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { clearAllRowsCache } from "@/lib/use-all-rows";
 import { KeyRound, Loader2 } from "lucide-react";
 
 import { changeOwnPassword } from "@/app/my-profile/actions";
@@ -59,6 +60,7 @@ export function ChangePassword() {
     setDone(true);
     // The change ended this session too: sign out and go to the login page.
     setTimeout(async () => {
+      clearAllRowsCache(); // the next person on this tab must not see these lists
       await signOut({ redirect: false });
       router.replace("/login");
       router.refresh();

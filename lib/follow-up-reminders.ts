@@ -1,3 +1,4 @@
+// scope: system: the reminder email job (and its test button, super admins only).
 import { db } from "@/lib/db";
 import { sendEmail } from "@/lib/resend";
 import { getAppSettings } from "@/lib/settings";

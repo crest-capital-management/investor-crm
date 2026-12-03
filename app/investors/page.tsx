@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { contactScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
 import { InvestorsExplorer } from "@/components/investors-explorer";
 import type { ContactRow } from "@/components/contact-details-dialog";
@@ -37,7 +38,7 @@ export default async function InvestorsPage({
   const search = resolvedSearchParams.search?.trim() ?? "";
   const requestedPage = parsePage(resolvedSearchParams.page);
 
-  await requireAuthFast();
+  const { principal } = await requireAuthFast();
 
   let contacts: ContactRow[] = [];
   let interactions: InteractionRow[] = [];
@@ -50,11 +51,12 @@ export default async function InvestorsPage({
   let section = ALL_SECTIONS;
 
   try {
-    sectionsInfo = await loadSectionsInfo({ investorTags: INVESTOR_TAGS });
+    sectionsInfo = await loadSectionsInfo(principal, { investorTags: INVESTOR_TAGS });
     section = parseSectionParam(resolvedSearchParams.section, sectionsInfo);
 
     const filterParams: unknown[] = [];
-    let filter = `${tagMatch("c.", filterParams, INVESTOR_TAGS)} and c.deleted_at is null`;
+    // Users see only their contacts (lib/access.ts); admins all.
+    let filter = `${tagMatch("c.", filterParams, INVESTOR_TAGS)} and c.deleted_at is null and ${contactScope(principal, filterParams)}`;
     const inSectionSql = sectionCondition(section, filterParams);
     if (inSectionSql) filter += ` and ${inSectionSql}`;
     // Name, phone (and later email, company) are encrypted, so searching and the
@@ -94,7 +96,7 @@ export default async function InvestorsPage({
            order by due_date asc`,
           [contactIds],
         ),
-        getUnreadCountsByContact(),
+        getUnreadCountsByContact(principal),
       ]);
     }
   } catch (err) {

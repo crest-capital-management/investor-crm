@@ -1,3 +1,4 @@
+// scope: admin-only: every caller checks unknown_numbers.view first.
 import { db } from "@/lib/db";
 
 export interface UnknownConversation {

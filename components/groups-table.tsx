@@ -23,7 +23,16 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 
-export function GroupsTable({ groups, search }: { groups: GroupRow[]; search: string }) {
+export function GroupsTable({
+  groups,
+  search,
+  canManage,
+}: {
+  groups: GroupRow[];
+  search: string;
+  /** False for users: no selecting, deleting or editing (view only). */
+  canManage: boolean;
+}) {
   const router = useRouter();
   const { toast } = useToast();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -76,7 +85,7 @@ export function GroupsTable({ groups, search }: { groups: GroupRow[]; search: st
 
   return (
     <>
-      {selectedIds.size > 0 && (
+      {canManage && selectedIds.size > 0 && (
         <div
           className="mb-3 flex shrink-0 items-center justify-between rounded-lg border bg-background px-4 py-2.5"
           onPointerDown={(event) => event.stopPropagation()}
@@ -97,7 +106,9 @@ export function GroupsTable({ groups, search }: { groups: GroupRow[]; search: st
             <thead className="sticky top-0 z-10 bg-background">
               <tr className="border-b bg-background text-left text-muted-foreground">
                 <th className="w-12 px-3 py-2.5 sm:px-5 sm:py-3 font-medium">
-                  <input ref={selectAllRef} type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all groups" className="size-4 cursor-pointer accent-primary" />
+                  {canManage && (
+                    <input ref={selectAllRef} type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all groups" className="size-4 cursor-pointer accent-primary" />
+                  )}
                 </th>
                 <th className="w-[43%] px-3 py-2.5 sm:px-5 sm:py-3 font-medium">Group Name</th>
                 <th className="w-[23%] px-3 py-2.5 sm:px-5 sm:py-3 font-medium">Contacts</th>
@@ -107,31 +118,35 @@ export function GroupsTable({ groups, search }: { groups: GroupRow[]; search: st
             </thead>
             <tbody>
               {groups.length ? groups.map((group) => (
-                <GroupDetailsDialog key={group.id} group={group}>
+                <GroupDetailsDialog key={group.id} group={group} canManage={canManage}>
                   {({ onEdit, onDelete }) => (
                     <tr className="cursor-pointer border-b last:border-b-0 hover:bg-muted/20">
                       <td className="px-3 py-2.5 sm:px-5 sm:py-4">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(group.id)}
-                          onChange={() => toggleGroup(group.id)}
-                          onPointerDown={(event) => event.stopPropagation()}
-                          onClick={(event) => event.stopPropagation()}
-                          aria-label={`Select ${group.name}`}
-                          className="size-4 cursor-pointer accent-primary"
-                        />
+                        {canManage && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(group.id)}
+                            onChange={() => toggleGroup(group.id)}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => event.stopPropagation()}
+                            aria-label={`Select ${group.name}`}
+                            className="size-4 cursor-pointer accent-primary"
+                          />
+                        )}
                       </td>
                       <td className="px-3 py-2.5 sm:px-5 sm:py-4 font-medium">{group.name}</td>
                       <td className="px-3 py-2.5 sm:px-5 sm:py-4">{group.contact_groups.length}</td>
                       <td className="hidden whitespace-nowrap px-5 py-2.5 sm:table-cell sm:py-4">{new Date(group.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</td>
                       <td className="px-3 py-2" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-                        <DropdownMenu>
-                          <DropdownMenuIconTrigger label={`Actions for ${group.name}`} />
-                          <DropdownMenuContent>
-                            <DropdownMenuItem onClick={onEdit}>Edit</DropdownMenuItem>
-                            <DropdownMenuItem onClick={onDelete} className="text-destructive">Delete</DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                        {canManage && (
+                          <DropdownMenu>
+                            <DropdownMenuIconTrigger label={`Actions for ${group.name}`} />
+                            <DropdownMenuContent>
+                              <DropdownMenuItem onClick={onEdit}>Edit</DropdownMenuItem>
+                              <DropdownMenuItem onClick={onDelete} className="text-destructive">Delete</DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
                       </td>
                     </tr>
                   )}

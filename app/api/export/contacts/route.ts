@@ -1,3 +1,4 @@
+// scope: admin-only: exporting contacts needs the contacts.export capability (lib/permissions.ts).
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 

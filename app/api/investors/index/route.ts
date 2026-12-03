@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
 import { messagePreview, tagMatch } from "@/lib/pii";
-import { getOwnerSessionId } from "@/lib/auth";
+import { contactScope } from "@/lib/access";
+import { getPrincipal } from "@/lib/auth";
 import { INVESTOR_TAGS } from "@/lib/tags";
 
 export const dynamic = "force-dynamic";
@@ -15,17 +16,20 @@ type Row = Record<string, unknown>;
 /**
  * Every investor with their last interaction and next follow-up, in one
  * response, so the Investors page can search and page instantly in the browser.
- * Only the CRM owner can call it.
+ * A user gets only the investors they may see (lib/access.ts).
  */
 export async function GET() {
-  if (!(await getOwnerSessionId())) {
+  const principal = await getPrincipal();
+  if (!principal) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
     const params: unknown[] = [];
     const investors = await db.query<Row>(
-      `select ${COLUMNS} from contacts where ${tagMatch("", params, INVESTOR_TAGS)} and deleted_at is null order by id asc`,
+      `select ${COLUMNS} from contacts
+        where ${tagMatch("", params, INVESTOR_TAGS)} and deleted_at is null and ${contactScope(principal, params, "id")}
+        order by id asc`,
       params,
     );
 

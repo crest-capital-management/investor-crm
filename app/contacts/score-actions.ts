@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { logActivitySafe } from "@/lib/activity";
+import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { decryptJson, encryptField } from "@/lib/encryption";
@@ -27,9 +28,11 @@ function revalidateContact(contactId: string) {
 export async function suggestProspectScore(
   contactId: string,
 ): Promise<{ score: ProspectScore } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const id = contactId.trim();
   let contact: ScoringInput["contact"] | null;
@@ -97,6 +100,8 @@ export async function setManualScore(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   if (!Number.isInteger(score) || score < 1 || score > 5) return { error: "Choose a score from 1 to 5." };
   const cleanReason = reason.trim();
@@ -130,6 +135,8 @@ export async function clearManualScore(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const id = contactId.trim();
   let saved: ProspectScore;

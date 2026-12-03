@@ -3,6 +3,7 @@
 import { logActivity, logActivitySafe } from "@/lib/activity";
 import { MEETING_NOTE_COLUMNS } from "@/lib/detail-columns";
 import { canModifyOwn, NOT_YOURS_ERROR, withCanModify, type Attribution } from "@/lib/attribution";
+import { canSeeContact, CONTACT_NOT_FOUND, seesAllContacts } from "@/lib/access";
 import { requireActionAuth, requireActionRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { db } from "@/lib/db";
@@ -42,6 +43,8 @@ const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 
 const DUPLICATE_PHONE_ERROR =
   "This phone number is already associated with another contact.";
+// For users: never says which contact or section, so hidden contacts stay hidden.
+const DUPLICATE_PHONE_FOR_USERS_ERROR = "This number is already in the CRM. Ask an admin to give you access to it.";
 
 // Saved and compared in one canonical form so 919876543210, +91 98765 43210,
 // 09876543210 and 9876543210 are all the same number (Indian numbers are kept
@@ -106,6 +109,7 @@ export async function addContact(formData: FormData) {
   }
 
   if (taken) {
+    if (!seesAllContacts(principal)) return { error: DUPLICATE_PHONE_FOR_USERS_ERROR };
     const sectionName = await sectionNameForPhone(phone);
     return { error: sectionName ? `This phone number is already saved, in the "${sectionName}" section.` : DUPLICATE_PHONE_ERROR };
   }
@@ -142,6 +146,8 @@ export async function updateContact(id: string, formData: FormData) {
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, id).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const name = String(formData.get("name") ?? "").trim();
   const phone = normalizePhone(String(formData.get("phone") ?? ""));
@@ -191,7 +197,7 @@ export async function updateContact(id: string, formData: FormData) {
   }
 
   if (duplicate) {
-    return { error: DUPLICATE_PHONE_ERROR };
+    return { error: seesAllContacts(principal) ? DUPLICATE_PHONE_ERROR : DUPLICATE_PHONE_FOR_USERS_ERROR };
   }
 
   const stored = tagColumns(tags);
@@ -282,6 +288,8 @@ export async function addTagToContact(id: string, tag: string) {
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, id).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedTag = tag.trim();
   if (!id.trim()) return { error: "The contact could not be found." };
@@ -321,6 +329,8 @@ export async function removeTagFromContact(id: string, tag: string) {
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, id).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedTag = tag.trim();
   if (!id.trim() || !normalizedTag) return { error: "The contact could not be found." };
@@ -359,6 +369,8 @@ export async function addMeetingNote(contactId: string, note: string) {
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   const normalizedNote = note.trim();
@@ -405,9 +417,11 @@ export async function transcribeVoiceNote(
   contactId: string,
   file: File,
 ): Promise<TranscribeVoiceNoteResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
@@ -450,6 +464,8 @@ export async function getMeetingNotes(contactId: string) {
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
@@ -487,6 +503,8 @@ export async function sendWhatsAppReply(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   const normalizedMessage = message.trim();
@@ -547,6 +565,8 @@ export async function sendWhatsAppTemplateToContact(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId, templateId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const contact = await attempt(() =>
     db.maybeOne<{ id: string; phone: string }>(
@@ -655,6 +675,10 @@ export async function resendFailedWhatsAppMessage(messageId: string): Promise<Se
     ),
   );
   if (!original || original.deleted_at) return { error: "That message could not be found." };
+  // A message of a contact this person can't see is "not found" (lib/access.ts).
+  if (!original.contact_id || !(await canSeeContact(principal, original.contact_id).catch(() => false))) {
+    return { error: "That message could not be found." };
+  }
   if (original.direction !== "out" || original.status !== "failed" || !original.contact_id) {
     return { error: "Only a message that was not delivered can be resent." };
   }
@@ -737,9 +761,11 @@ export async function prepareWhatsAppMediaUpload(
   mimeType: string,
   size: number,
 ): Promise<{ path: string; uploadUrl: string } | { error: string }> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
@@ -778,6 +804,8 @@ export async function sendWhatsAppMediaFromStorage(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
@@ -850,6 +878,8 @@ export async function updateMeetingNote(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(noteId, contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedNoteId = noteId.trim();
   const normalizedContactId = contactId.trim();
@@ -905,6 +935,8 @@ export async function deleteMeetingNote(noteId: string, contactId: string) {
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(noteId, contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedNoteId = noteId.trim();
   const normalizedContactId = contactId.trim();
@@ -1370,9 +1402,11 @@ export type GenerateWhatsAppSummaryResult =
 export async function generateWhatsAppSummary(
   contactId: string
 ): Promise<GenerateWhatsAppSummaryResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  // A contact this person can't see is "not found" (lib/access.ts).
+  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };

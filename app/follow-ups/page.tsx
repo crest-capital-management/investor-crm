@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
+import { contactScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isInvestorTag } from "@/lib/tags";
@@ -38,22 +39,25 @@ export default async function FollowUpsPage({
 }) {
   const { status: statusParam } = await searchParams;
   const status: Status = statusParam === "overdue" || statusParam === "today" ? statusParam : "pending";
-  await requireAuthFast();
+  const { principal } = await requireAuthFast();
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
   let rows: FollowUpRow[] = [];
   let loadError: string | null = null;
   try {
+    const params: unknown[] = status === "pending" ? [] : [todayStr];
+    // Users see the follow-ups of their own contacts only (lib/access.ts).
+    const scope = contactScope(principal, params, "f.contact_id");
     rows = await db.query<FollowUpRow>(
       `select f.id, f.contact_id, c.name as contact_name, c.tags as contact_tags,
               f.due_date::text as due_date, f.message
        from public.follow_ups f
        left join public.contacts c on c.id = f.contact_id and c.deleted_at is null
-       where f.is_done = false and f.deleted_at is null
+       where f.is_done = false and f.deleted_at is null and ${scope}
          ${status === "overdue" ? "and f.due_date < $1::date" : status === "today" ? "and f.due_date = $1::date" : ""}
        order by f.due_date asc`,
-      status === "pending" ? [] : [todayStr],
+      params,
     );
   } catch (err) {
     loadError = err instanceof Error ? err.message : "Follow-ups could not be loaded.";

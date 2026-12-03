@@ -1,6 +1,8 @@
 "use server";
 
+import { contactScope } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings";
 import { getUnknownConversations } from "@/lib/unknown-numbers";
@@ -28,7 +30,7 @@ const MAX_PER_KIND = 10;
 const truncate = (value: string) => truncateText(value, 80);
 
 export async function getNotifications(): Promise<NotificationsResult> {
-  const { error: authError } = await requireActionAuth();
+  const { error: authError, principal } = await requireActionAuth();
   if (authError) return { items: [], badgeCount: 0 };
 
   const settings = await getAppSettings();
@@ -46,13 +48,22 @@ export async function getNotifications(): Promise<NotificationsResult> {
   type FollowUpRow = { id: string; contact_id: string; due_date: string; message: string | null };
   type BroadcastRow = { id: string; message_text: string | null; sent_at: string | null };
 
+  // Users get only their own contacts' messages and follow-ups, and no broadcasts
+  // or unsaved numbers (lib/access.ts, lib/permissions.ts).
+  const unreadParams: unknown[] = [];
+  const unreadScope = contactScope(principal, unreadParams, "u.contact_id");
+  const followUpParams: unknown[] = [todayStr];
+  const followUpScope = contactScope(principal, followUpParams, "contact_id");
+  const showBroadcasts = settings.notifyBroadcasts && can(principal.role, "broadcasts.manage");
   // Each list comes with its total (count(*) over ()); a failed or switched-off query counts as empty.
   const [unreadList, followUpList, broadcasts] = await Promise.all([
     settings.notifyMessages
       ? db
           .query<UnreadRow & { total: number }>(
-            "select *, count(*) over () as total from public.unread_conversations() order by last_message_at desc limit $1",
-            [MAX_PER_KIND],
+            `select u.*, count(*) over () as total from public.unread_conversations() u
+              where ${unreadScope}
+              order by u.last_message_at desc limit $${unreadParams.length + 1}`,
+            [...unreadParams, MAX_PER_KIND],
           )
           .catch(() => [] as Array<UnreadRow & { total: number }>)
       : Promise.resolve([] as Array<UnreadRow & { total: number }>),
@@ -61,14 +72,14 @@ export async function getNotifications(): Promise<NotificationsResult> {
           .query<FollowUpRow & { total: number }>(
             `select id, contact_id, due_date, message, count(*) over () as total
                from follow_ups
-              where is_done = false and deleted_at is null and due_date <= $1
+              where is_done = false and deleted_at is null and due_date <= $1 and ${followUpScope}
               order by due_date asc, id asc
-              limit $2`,
-            [todayStr, MAX_PER_KIND],
+              limit $${followUpParams.length + 1}`,
+            [...followUpParams, MAX_PER_KIND],
           )
           .catch(() => [] as Array<FollowUpRow & { total: number }>)
       : Promise.resolve([] as Array<FollowUpRow & { total: number }>),
-    settings.notifyBroadcasts
+    showBroadcasts
       ? db
           .query<BroadcastRow>(
             `select id, message_text, sent_at from broadcasts
@@ -125,7 +136,8 @@ export async function getNotifications(): Promise<NotificationsResult> {
   }
 
   // Numbers that messaged but aren't saved as contacts.
-  const unknown = settings.notifyMessages ? await getUnknownConversations() : [];
+  const unknown =
+    settings.notifyMessages && can(principal.role, "unknown_numbers.view") ? await getUnknownConversations() : [];
   for (const conversation of unknown.slice(0, MAX_PER_KIND)) {
     const who = conversation.profileName
       ? `${conversation.profileName} (${conversation.phone})`

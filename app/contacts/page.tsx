@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { contactScope, groupScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
 import { AddContactDialog } from "@/components/add-contact-dialog";
 import type { ContactRow } from "@/components/contact-details-dialog";
@@ -33,7 +34,7 @@ export default async function ContactsPage({
     : [];
   const requestedPage = parsePage(resolvedSearchParams.page);
 
-  await requireAuthFast();
+  const { principal } = await requireAuthFast();
 
   let contacts: ContactRow[] = [];
   let filteredCount = 0;
@@ -48,12 +49,13 @@ export default async function ContactsPage({
   let section = ALL_SECTIONS;
 
   try {
-    sectionsInfo = await loadSectionsInfo();
+    sectionsInfo = await loadSectionsInfo(principal);
     section = parseSectionParam(resolvedSearchParams.section, sectionsInfo);
 
     // The section, search and tag filter, shared by the filtered count and the page of contacts.
     const filterParams: unknown[] = [];
-    const conditions = ["c.deleted_at is null"];
+    // Users see only their contacts (lib/access.ts); admins all.
+    const conditions = ["c.deleted_at is null", contactScope(principal, filterParams)];
     const inSectionSql = sectionCondition(section, filterParams);
     if (inSectionSql) conditions.push(inSectionSql);
     if (selectedTags.length > 0) conditions.push(tagMatch("c.", filterParams, selectedTags));
@@ -67,7 +69,9 @@ export default async function ContactsPage({
     // The overview cards count the chosen section only.
     const statsParams: unknown[] = [];
     const statsSection = sectionCondition(section, statsParams);
-    const statsWhere = `c.deleted_at is null${statsSection ? ` and ${statsSection}` : ""}`;
+    const statsScope = contactScope(principal, statsParams);
+    const statsWhere = `c.deleted_at is null and ${statsScope}${statsSection ? ` and ${statsSection}` : ""}`;
+    const groupsScope = groupScope(principal, statsParams);
     const isInvestor = tagMatch("c.", statsParams, INVESTOR_TAGS);
 
     const [filtered, stats, unread] = await Promise.all([
@@ -77,10 +81,10 @@ export default async function ContactsPage({
            (select count(*)::int from public.contacts c where ${statsWhere}) as total,
            (select count(*)::int from public.contacts c where ${statsWhere} and ${isInvestor}) as investors,
            (select count(*)::int from public.contacts c where ${statsWhere} and c.tags <> '{}') as tagged,
-           (select count(*)::int from public.groups) as groups`,
+           (select count(*)::int from public.groups g where ${groupsScope}) as groups`,
         statsParams,
       ),
-      getUnreadCountsByContact(),
+      getUnreadCountsByContact(principal),
     ]);
     unreadCounts = unread;
 

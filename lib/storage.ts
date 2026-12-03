@@ -125,6 +125,11 @@ export function isUploadPath(path: string): boolean {
   return UPLOAD_PATH.test(path);
 }
 
+/** The contact id an upload path belongs to (its first part), or null if it isn't an upload path. */
+export function contactIdOfUploadPath(path: string): string | null {
+  return path.match(UPLOAD_PATH)?.[1] ?? null;
+}
+
 /** True if the path is one newUploadPath made in the last UPLOAD_WINDOW_MS. */
 export function isFreshUploadPath(path: string): boolean {
   const match = path.match(UPLOAD_PATH);
