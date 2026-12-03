@@ -14,6 +14,9 @@ import { UnreadBadge } from "@/components/unread-badge";
 import { BulkTagDialog } from "@/components/bulk-tag-dialog";
 import { ExportContactsMenu } from "@/components/export-contacts-menu";
 import { MoveToSectionDialog } from "@/components/move-to-section-dialog";
+import { useRole } from "@/components/role-provider";
+import { GiveAccessDialog } from "@/components/users/give-access-dialog";
+import { can } from "@/lib/permissions";
 import type { ContactSection } from "@/lib/section-filter";
 import {
   Dialog,
@@ -63,6 +66,15 @@ export function ContactsTable({
   const [deleting, setDeleting] = useState(false);
   const [tagDialogOpen, setTagDialogOpen] = useState(false);
   const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [accessDialogOpen, setAccessDialogOpen] = useState(false);
+  // Bulk actions are for admins (users only work single contacts); the server checks again.
+  const role = useRole();
+  const allowed = (capability: Parameters<typeof can>[1]) => role !== null && can(role, capability);
+  const canExport = allowed("contacts.export");
+  const canBulkEdit = allowed("contacts.bulk_edit");
+  const canDelete = allowed("contacts.delete");
+  const canGiveAccess = allowed("access.manage");
+  const canSelect = canExport || canBulkEdit || canDelete || canGiveAccess;
   const sectionNames = new Map((sections ?? []).map((section) => [section.id, section.name]));
   const showSections = Boolean(sections && sections.length > 0);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -128,6 +140,16 @@ export function ContactsTable({
           router.refresh();
         }}
       />
+      {canGiveAccess && (
+        <GiveAccessDialog
+          open={accessDialogOpen}
+          onOpenChange={setAccessDialogOpen}
+          type="contact"
+          items={[...selectedIds]}
+          what={`${selectedIds.size.toLocaleString("en-IN")} contact${selectedIds.size === 1 ? "" : "s"}`}
+          onDone={() => setSelectedIds(new Set())}
+        />
+      )}
       {showSections && (
         <MoveToSectionDialog
           open={moveDialogOpen}
@@ -140,7 +162,7 @@ export function ContactsTable({
           }}
         />
       )}
-      {selectedIds.size > 0 && (
+      {canSelect && selectedIds.size > 0 && (
         <div className="mb-3 flex shrink-0 items-center justify-between rounded-lg border bg-background px-4 py-2.5">
           <p className="text-sm font-medium">
             {selectedIds.size} contact{selectedIds.size === 1 ? "" : "s"} selected
@@ -163,34 +185,45 @@ export function ContactsTable({
               </button>
             )}
           </p>
-          <div className="flex items-center gap-2">
-            <ExportContactsMenu
-              size="sm"
-              buttonLabel="Export selected"
-              options={[
-                { label: `Selected (${selectedIds.size.toLocaleString("en-IN")}) · Excel`, format: "xlsx", ids: [...selectedIds], fileLabel: "selected" },
-                { label: `Selected (${selectedIds.size.toLocaleString("en-IN")}) · CSV`, format: "csv", ids: [...selectedIds], fileLabel: "selected" },
-              ]}
-            />
-            {showSections && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {canExport && (
+              <ExportContactsMenu
+                size="sm"
+                buttonLabel="Export selected"
+                options={[
+                  { label: `Selected (${selectedIds.size.toLocaleString("en-IN")}) · Excel`, format: "xlsx", ids: [...selectedIds], fileLabel: "selected" },
+                  { label: `Selected (${selectedIds.size.toLocaleString("en-IN")}) · CSV`, format: "csv", ids: [...selectedIds], fileLabel: "selected" },
+                ]}
+              />
+            )}
+            {canGiveAccess && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setAccessDialogOpen(true)} disabled={deleting}>
+                Give access…
+              </Button>
+            )}
+            {canBulkEdit && showSections && (
               <Button type="button" variant="outline" size="sm" onClick={() => setMoveDialogOpen(true)} disabled={deleting}>
                 Move to…
               </Button>
             )}
-            <Button type="button" variant="outline" size="sm" onClick={() => setTagDialogOpen(true)} disabled={deleting}>
-              Change tag
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={() => {
-                setConfirmingDelete(true);
-              }}
-              disabled={deleting}
-            >
-              Delete
-            </Button>
+            {canBulkEdit && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setTagDialogOpen(true)} disabled={deleting}>
+                Change tag
+              </Button>
+            )}
+            {canDelete && (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  setConfirmingDelete(true);
+                }}
+                disabled={deleting}
+              >
+                Delete
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -200,16 +233,18 @@ export function ContactsTable({
           <table className="w-full border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-background">
               <tr className="border-b bg-background text-left text-muted-foreground">
-                <th className="w-12 px-3 py-2.5 sm:py-3 md:px-5 font-medium">
-                  <input
-                    ref={selectAllRef}
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={toggleAll}
-                    aria-label="Select all contacts"
-                    className="size-4 cursor-pointer accent-primary"
-                  />
-                </th>
+                {canSelect && (
+                  <th className="w-12 px-3 py-2.5 sm:py-3 md:px-5 font-medium">
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleAll}
+                      aria-label="Select all contacts"
+                      className="size-4 cursor-pointer accent-primary"
+                    />
+                  </th>
+                )}
                 <th className="w-[17%] px-3 py-2.5 sm:py-3 md:px-5 font-medium">Name</th>
                 <th className="hidden w-[16%] px-3 py-2.5 sm:py-3 md:px-5 font-medium md:table-cell">Company</th>
                 <th className="hidden w-[13%] px-3 py-2.5 sm:py-3 md:table-cell md:px-5 font-medium">Phone</th>
@@ -225,17 +260,19 @@ export function ContactsTable({
                 contacts.map((contact) => (
                   <ContactDetailsDialog key={contact.id} contact={contact}>
                     <tr className="cursor-pointer border-b last:border-b-0 hover:bg-muted/20">
-                      <td className="px-3 py-2.5 sm:py-4 md:px-5">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.has(contact.id)}
-                          onChange={() => toggleContact(contact.id)}
-                          onPointerDown={(event) => event.stopPropagation()}
-                          onClick={(event) => event.stopPropagation()}
-                          aria-label={`Select ${contact.name}`}
-                          className="size-4 cursor-pointer accent-primary"
-                        />
-                      </td>
+                      {canSelect && (
+                        <td className="px-3 py-2.5 sm:py-4 md:px-5">
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.has(contact.id)}
+                            onChange={() => toggleContact(contact.id)}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            onClick={(event) => event.stopPropagation()}
+                            aria-label={`Select ${contact.name}`}
+                            className="size-4 cursor-pointer accent-primary"
+                          />
+                        </td>
+                      )}
                       <td className="px-3 py-2.5 sm:py-4 md:px-5 font-medium">
                         <span className="inline-flex items-center gap-2">
                           {contact.name}
@@ -321,7 +358,7 @@ export function ContactsTable({
               ) : (
                 <tr>
                   <td
-                    colSpan={showSections ? 8 : 7}
+                    colSpan={(showSections ? 8 : 7) - (canSelect ? 0 : 1)}
                     className="px-5 py-12 text-center text-muted-foreground"
                   >
                     {search ? "No contacts found." : "No contacts yet."}

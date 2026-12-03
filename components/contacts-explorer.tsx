@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { buildSearchIndex, searchContacts } from "@/lib/contact-search";
 import { getPageRange, getTotalPages, PAGE_SIZE } from "@/lib/pagination";
 import { useAllRows } from "@/lib/use-all-rows";
+import { useRole } from "@/components/role-provider";
+import { can } from "@/lib/permissions";
 
 /**
  * The Contacts list: search box, tag filter, table and paging. Once all
@@ -46,6 +48,8 @@ export function ContactsExplorer({
   const [section, setSection] = useState(initialSection);
   const [page, setPage] = useState(initialPage);
   const deferredSearch = useDeferredValue(search);
+  const role = useRole();
+  const canExport = role !== null && can(role, "contacts.export");
 
   const allContacts = useAllRows<ContactRow>("/api/contacts/index", "contacts", serverContacts);
   const serverIndex = useMemo(() => buildSearchIndex(serverContacts), [serverContacts]);
@@ -157,7 +161,7 @@ export function ContactsExplorer({
           )}
         </div>
         <TagFilter selectedTags={tags} onTagsChange={handleTagsChange} />
-        <ExportContactsMenu options={exportOptions} />
+        {canExport && <ExportContactsMenu options={exportOptions} />}
       </div>
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col">

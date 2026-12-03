@@ -13,6 +13,11 @@ export const CRM_TABLES: ReadonlyArray<{
   orderBy: string[];
   /** Tables added by later database changes; skipped when they don't exist. */
   optional?: boolean;
+  /**
+   * Rows belong to a login (user_id). Logins are never restored, so a restore
+   * skips rows whose login no longer exists here, or is no longer an active user.
+   */
+  perLogin?: boolean;
 }> = [
   // Contact sections (azure/003_contact_sections.sql), before contacts which point at them.
   { table: "contact_sections", label: "Sections", orderBy: ["id"], optional: true },
@@ -20,6 +25,8 @@ export const CRM_TABLES: ReadonlyArray<{
   { table: "groups", label: "Groups", orderBy: ["id"] },
   { table: "templates", label: "Templates", orderBy: ["id"] },
   { table: "contact_groups", label: "Group memberships", orderBy: ["contact_id", "group_id"] },
+  // Which contacts each user may see (migration 008): after contacts, sections and groups it points at.
+  { table: "user_access_grants", label: "User access", orderBy: ["id"], optional: true, perLogin: true },
   { table: "interactions", label: "Meeting notes", orderBy: ["id"] },
   { table: "follow_ups", label: "Follow-ups", orderBy: ["id"] },
   { table: "broadcasts", label: "Broadcasts", orderBy: ["id"] },

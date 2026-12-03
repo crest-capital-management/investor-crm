@@ -22,11 +22,12 @@ import { Input } from "@/components/ui/input";
 /**
  * My Profile: change your own password. Afterwards every session of the
  * account ends (this one too), so the user is signed out and signs in again
- * with the new password.
+ * with the new password. `startOpen`: shown at once (temporary password).
  */
-export function ChangePassword() {
+export function ChangePassword({ startOpen = false }: { startOpen?: boolean }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  // Open straight away after signing in with a temporary password (Users page).
+  const [open, setOpen] = useState(startOpen);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");

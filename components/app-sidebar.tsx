@@ -15,6 +15,7 @@ import {
   ChevronDown,
   MessageCircle,
   CalendarClock,
+  UserCog,
 } from "lucide-react";
 import { useSidebar } from "@/components/sidebar-provider";
 import { TAG_OPTIONS } from "@/lib/tags";
@@ -44,6 +45,7 @@ const navItems: Array<{ href: string; label: string; icon: typeof Users; capabil
   { href: "/follow-ups", label: "Follow-ups", icon: CalendarClock },
   { href: "/broadcasts", label: "Broadcasts", icon: Megaphone, capability: "broadcasts.manage" },
   { href: "/templates", label: "Templates", icon: FileText, capability: "templates.manage" },
+  { href: "/users", label: "Users", icon: UserCog, capability: "users.view" },
 ];
 
 function tagHref(tag: string) {
@@ -120,7 +122,7 @@ export function AppSidebar() {
       {navItems
         .filter((item) => !item.capability || (role !== null && can(role, item.capability)))
         .map((item) => {
-        const isActive = pathname === item.href;
+        const isActive = pathname === item.href || (item.href === "/users" && pathname.startsWith("/users/"));
         const Icon = item.icon;
         return (
           <Link

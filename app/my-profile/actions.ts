@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { logActivity } from "@/lib/activity";
 import { getPrincipal, requireActionAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { newPasswordProblem } from "@/lib/password-rules";
 import { confirmPassword } from "@/lib/reauth";
 import type { Role } from "@/lib/roles";
 import { forgetSessionCache } from "@/lib/session";
@@ -15,11 +16,6 @@ import { forgetSessionCache } from "@/lib/session";
 export async function getMyRole(): Promise<Role | null> {
   return (await getPrincipal())?.role ?? null;
 }
-
-/** Same rule as azure/set-password.mjs. */
-const MIN_PASSWORD_LENGTH = 12;
-// bcrypt only uses the first 72 bytes; a longer password would silently match its first 72.
-const MAX_PASSWORD_BYTES = 72;
 
 /**
  * Changes the signed-in user's own password (My Profile). Needs the current
@@ -35,26 +31,25 @@ export async function changeOwnPassword(
   const { error: authError, userId } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
 
-  if (typeof newPassword !== "string" || newPassword.length < MIN_PASSWORD_LENGTH) {
-    return { error: `The new password must be at least ${MIN_PASSWORD_LENGTH} characters.` };
-  }
-  if (Buffer.byteLength(newPassword, "utf8") > MAX_PASSWORD_BYTES) {
-    return { error: "The new password is too long (at most 72 characters)." };
-  }
+  const problem = newPasswordProblem(newPassword);
+  if (problem) return { error: problem.replace("The password", "The new password") };
   if (newPassword !== repeatPassword) return { error: "The two new passwords are not the same." };
   if (newPassword === currentPassword) return { error: "The new password must be different from the current one." };
 
-  const problem = await confirmPassword(userId, currentPassword, "password_change");
-  if (problem) return { error: problem === "That password is not right." ? "Your current password is not right." : problem };
+  const wrong = await confirmPassword(userId, currentPassword, "password_change");
+  if (wrong) return { error: wrong === "That password is not right." ? "Your current password is not right." : wrong };
 
   try {
     const hash = await bcrypt.hash(newPassword, 12);
     // The log entry is part of the change: no password change without its record.
     await db.tx(async (tx) => {
-      await tx.execute("update public.crm_users set password_hash = $2, password_updated_at = now() where id = $1", [
-        userId,
-        hash,
-      ]);
+      // A temporary password (set on the Users page) is replaced now, so the forced change is done.
+      await tx.execute(
+        `update public.crm_users
+            set password_hash = $2, password_updated_at = now(), must_change_password = false
+          where id = $1`,
+        [userId, hash],
+      );
       await logActivity(userId, { action: "auth.password_changed", entityType: "user", entityId: userId }, tx);
     });
   } catch (err) {

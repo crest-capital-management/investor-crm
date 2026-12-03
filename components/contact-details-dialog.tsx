@@ -13,6 +13,8 @@ import {
   updateContact,
 } from "@/app/contacts/actions";
 import { TAG_OPTIONS } from "@/lib/tags";
+import { can } from "@/lib/permissions";
+import { useRole } from "@/components/role-provider";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/toast-provider";
 import {
@@ -108,6 +110,10 @@ export function ContactDetailsDialog({
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Delete and group membership are for admins (the server checks again).
+  const role = useRole();
+  const canDelete = role !== null && can(role, "contacts.delete");
+  const canManageGroups = role !== null && can(role, "groups.manage");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -621,15 +627,17 @@ export function ContactDetailsDialog({
                   <div className="mt-4 border-t pt-4">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Groups</p>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        onClick={openAddGroups}
-                        aria-label="Add to group"
-                      >
-                        <Plus className="size-3.5" />
-                      </Button>
+                      {canManageGroups && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={openAddGroups}
+                          aria-label="Add to group"
+                        >
+                          <Plus className="size-3.5" />
+                        </Button>
+                      )}
                     </div>
                     <div className="mt-2">
                       {currentContact.contact_groups?.length ? (
@@ -686,7 +694,7 @@ export function ContactDetailsDialog({
                   >
                     Edit Contact
                   </Button>
-                  <div className="grid grid-cols-2 gap-2 w-full">
+                  <div className={`grid ${canDelete ? "grid-cols-2" : "grid-cols-1"} gap-2 w-full`}>
                     <SheetClose
                       render={
                         <Button
@@ -697,31 +705,35 @@ export function ContactDetailsDialog({
                     >
                       Close
                     </SheetClose>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      onClick={() => setConfirmingDelete(true)}
-                      disabled={deleting}
-                      className="w-full h-9 px-3 text-xs font-medium"
-                    >
-                      <Trash2 className="size-3.5" />
-                      Delete Contact
-                    </Button>
+                    {canDelete && (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        onClick={() => setConfirmingDelete(true)}
+                        disabled={deleting}
+                        className="w-full h-9 px-3 text-xs font-medium"
+                      >
+                        <Trash2 className="size-3.5" />
+                        Delete Contact
+                      </Button>
+                    )}
                   </div>
                 </div>
 
                 {/* Desktop & Tablet: Delete Contact, Close & Edit Contact in order with small gap */}
                 <div className="hidden sm:flex sm:items-center sm:justify-end sm:gap-2 sm:w-full">
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    onClick={() => setConfirmingDelete(true)}
-                    disabled={deleting}
-                    className="h-10 px-4 text-sm font-medium shrink-0"
-                  >
-                    <Trash2 className="size-4" />
-                    Delete Contact
-                  </Button>
+                  {canDelete && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      onClick={() => setConfirmingDelete(true)}
+                      disabled={deleting}
+                      className="h-10 px-4 text-sm font-medium shrink-0"
+                    >
+                      <Trash2 className="size-4" />
+                      Delete Contact
+                    </Button>
+                  )}
                   <SheetClose
                     render={
                       <Button

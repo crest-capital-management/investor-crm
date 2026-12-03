@@ -10,6 +10,9 @@ import {
   updateGroup,
 } from "@/app/groups/actions";
 import { AddContactsToGroupSheet } from "@/components/add-contacts-to-group-sheet";
+import { useRole } from "@/components/role-provider";
+import { GiveAccessDialog } from "@/components/users/give-access-dialog";
+import { can } from "@/lib/permissions";
 import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import type { GroupMember } from "@/lib/group-members";
@@ -45,6 +48,10 @@ export function GroupDetailsDialog({
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  // "Give this group to a user" (admins; admin-hierarchy-plan.md §6.2).
+  const role = useRole();
+  const canGiveAccess = role !== null && can(role, "access.manage");
+  const [giving, setGiving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [name, setName] = useState(group.name);
   const [error, setError] = useState<string | null>(null);
@@ -255,10 +262,20 @@ export function GroupDetailsDialog({
                       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Group name</p>
                       <p className="truncate text-base font-medium">{group.name}</p>
                     </div>
-                    {canManage && (
-                      <Button type="button" variant="outline" onClick={beginEdit} className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm shrink-0">
-                        Edit
-                      </Button>
+                    <div className="flex shrink-0 gap-2">
+                      {canGiveAccess && (
+                        <Button type="button" variant="outline" onClick={() => setGiving(true)} className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm">
+                          Give to a user…
+                        </Button>
+                      )}
+                      {canManage && (
+                        <Button type="button" variant="outline" onClick={beginEdit} className="h-8 px-2.5 text-xs sm:h-9 sm:px-3 sm:text-sm">
+                          Edit
+                        </Button>
+                      )}
+                    </div>
+                    {canGiveAccess && (
+                      <GiveAccessDialog open={giving} onOpenChange={setGiving} type="group" items={[group.id]} what={`the group ${group.name}`} />
                     )}
                   </div>
                 </div>

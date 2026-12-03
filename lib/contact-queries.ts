@@ -5,6 +5,7 @@ import { withCanModify } from "@/lib/attribution";
 import type { Principal } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { decryptJson } from "@/lib/encryption";
+import { can } from "@/lib/permissions";
 import { hasRole } from "@/lib/roles";
 import { FOLLOW_UP_COLUMNS, MEETING_NOTE_COLUMNS } from "@/lib/detail-columns";
 import { messageSenderColumns } from "@/lib/message-status";
@@ -103,6 +104,8 @@ export type ContactDetailData = {
   initialUnreadCount: number;
   /** The contact's activity (admins and super admins only; null for users or when it could not load). */
   history: ContactHistoryEntry[] | null;
+  /** Shows the Access card (which users can see the contact): admins and super admins. */
+  canManageAccess: boolean;
 };
 
 /**
@@ -163,13 +166,15 @@ export async function loadContactDetail(id: string, principal: Principal): Promi
     getUnreadCountsByContact(principal),
     loadContactSection(id),
   ]);
-  const history = hasRole(principal.role, "admin") ? await loadContactHistory(id).catch(() => null) : null;
+  const isAdmin = hasRole(principal.role, "admin");
+  const history = isAdmin ? await loadContactHistory(id).catch(() => null) : null;
 
   const score = prospectScore.data[0];
 
   return {
     contact,
-    section,
+    // Users can't move contacts between sections (sections.manage / bulk edit), so no section field.
+    section: isAdmin ? section : null,
     initialNotes: notes.error ? [] : withCanModify(notes.data, principal),
     notesError: notes.error ? "Meeting notes could not be loaded." : null,
     initialFollowUps: followUps.error ? [] : withCanModify(followUps.data, principal),
@@ -189,5 +194,6 @@ export async function loadContactDetail(id: string, principal: Principal): Promi
     prospectScoreError: prospectScore.error ? "The prospect score could not be loaded." : null,
     initialUnreadCount: unreadCounts[contact.id] ?? 0,
     history,
+    canManageAccess: can(principal.role, "access.manage"),
   };
 }

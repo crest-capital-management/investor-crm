@@ -131,13 +131,28 @@ export async function replaceAllData(
         [tables.map((t) => t.table)],
       );
 
+      // Rows of logins that can't hold them here are left out (logins are never
+      // restored): logins that no longer exist, and, as access is only for active
+      // users (app/users/access-actions.ts), admins and switched-off logins.
+      const logins = new Set(
+        (
+          await tx.query<{ id: string }>("select id from public.crm_users where role = 'user' and status = 'active'")
+        ).map((row) => row.id),
+      );
+      const rowsFor = (table: string) => {
+        const rows = backup.data[table] ?? [];
+        return RESTORE_TABLES.find((t) => t.table === table)?.perLogin
+          ? rows.filter((row) => typeof row.user_id === "string" && logins.has(row.user_id))
+          : rows;
+      };
+
       // Children first, so no row is left pointing at a deleted parent.
       for (const { table } of [...tables].reverse()) {
         await tx.execute(`delete from public.${table}`);
       }
 
       for (const { table } of tables) {
-        const rows = backup.data[table] ?? [];
+        const rows = rowsFor(table);
         if (rows.length === 0) continue;
 
         // Only columns both the table and the backup have: an older backup lacking a
@@ -185,7 +200,7 @@ export async function replaceAllData(
       const counts: Record<string, number> = {};
       for (const { table, label } of tables) {
         const { n } = await tx.one<{ n: number }>(`select count(*)::int as n from public.${table}`);
-        const expected = (backup.data[table] ?? []).length;
+        const expected = rowsFor(table).length;
         if (n !== expected) {
           throw new Error(`${label}: expected ${expected} rows after the restore but found ${n}. Nothing was changed.`);
         }

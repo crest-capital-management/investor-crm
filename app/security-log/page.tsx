@@ -21,7 +21,8 @@ const PAGE_SIZE = 50;
 
 const GROUPS: Array<{ value: string; label: string }> = [
   { value: "auth", label: "Sign-ins and passwords" },
-  { value: "user", label: "Logins added or removed" },
+  { value: "user", label: "Logins and roles" },
+  { value: "access", label: "Access given or removed" },
   { value: "backup", label: "Backups" },
   { value: "export", label: "Exports" },
   { value: "contact", label: "Contacts" },
