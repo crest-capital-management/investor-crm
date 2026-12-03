@@ -27,6 +27,8 @@ const MIN_ROLE = {
   "templates.manage": "admin", // create, edit, delete, sync from Meta
   "unknown_numbers.view": "admin", // messages from numbers that aren't saved as contacts
   "users.view": "admin", // the Users page (admins: read-only list)
+  "team.view": "admin", // everyone's activity (users: only their own, "My activity")
+  "team.export": "admin", // activity as CSV
   "access.manage": "admin", // give users contacts, sections, groups or tags (admins: users only)
 } as const satisfies Record<string, Role>;
 

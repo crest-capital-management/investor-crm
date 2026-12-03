@@ -5,7 +5,7 @@ import { hasRole, type Role } from "@/lib/roles";
 import { currentSession } from "@/lib/session";
 
 const PROTECTED_ROUTE =
-  /^(?:\/dashboard|\/contacts|\/groups|\/investors|\/follow-ups|\/my-profile|\/settings|\/security-log|\/broadcasts|\/templates|\/unread-messages|\/users)(?:\/|$)/;
+  /^(?:\/dashboard|\/contacts|\/groups|\/investors|\/follow-ups|\/my-profile|\/settings|\/security-log|\/broadcasts|\/templates|\/unread-messages|\/users|\/team)(?:\/|$)/;
 
 /**
  * API routes anyone may call: they check their own credentials instead of a
@@ -21,7 +21,7 @@ const PUBLIC_API = /^\/api\/(?:auth\/|whatsapp\/webhook$|(?:backup|broadcasts|fo
  */
 const API_MIN_ROLE: Array<[RegExp, Role]> = [
   [/^\/api\/(?:export\/backup|backup\/upload)$/, "super_admin"],
-  [/^\/api\/export\/contacts$/, "admin"],
+  [/^\/api\/export\/(?:contacts|activity)$/, "admin"],
 ];
 
 const SESSION_COOKIES = ["next-auth.session-token", "__Secure-next-auth.session-token"];
