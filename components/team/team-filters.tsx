@@ -2,8 +2,16 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
+import { CalendarIcon } from "lucide-react";
+import { parseISODate, toISODateString } from "@/components/date-saved-picker";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+
+/** "Everyone" / "All" in a dropdown; the page treats it as no filter. */
+const ALL = "all";
 
 const RANGES = [
   { value: "today", label: "Today" },
@@ -13,9 +21,6 @@ const RANGES = [
 ] as const;
 
 type Option = { value: string; label: string };
-
-const FIELD =
-  "h-8 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /**
  * Date range, person and kind-of-work filters for the team pages. The choice
@@ -69,24 +74,14 @@ export function TeamFilters({
 
       {current.range === "custom" && (
         <div className="flex items-end gap-2">
-          <label className="text-xs text-muted-foreground">
+          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
             From
-            <input
-              type="date"
-              className={cn(FIELD, "mt-0.5 block")}
-              value={custom.from}
-              onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
-            />
-          </label>
-          <label className="text-xs text-muted-foreground">
+            <DatePick value={custom.from} label="From date" onChange={(from) => setCustom((c) => ({ ...c, from }))} />
+          </div>
+          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
             To
-            <input
-              type="date"
-              className={cn(FIELD, "mt-0.5 block")}
-              value={custom.to}
-              onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
-            />
-          </label>
+            <DatePick value={custom.to} label="To date" onChange={(to) => setCustom((c) => ({ ...c, to }))} />
+          </div>
           <Button
             type="button"
             size="sm"
@@ -99,32 +94,82 @@ export function TeamFilters({
       )}
 
       {people && people.length > 1 && (
-        <label className="text-xs text-muted-foreground">
+        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
           Person
-          <select className={cn(FIELD, "mt-0.5 block")} value={current.person} onChange={(e) => go({ person: e.target.value })}>
-            <option value="">Everyone</option>
-            {people.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </label>
+          <Select
+            value={current.person || ALL}
+            items={{ [ALL]: "Everyone", ...Object.fromEntries(people.map((p) => [p.value, p.label])) }}
+            onValueChange={(value) => go({ person: value === ALL ? "" : String(value) })}
+          >
+            <SelectTrigger className="w-52" aria-label="Person">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Everyone</SelectItem>
+              {people.map((p) => (
+                <SelectItem key={p.value} value={p.value}>
+                  {p.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       )}
 
       {kinds && (
-        <label className="text-xs text-muted-foreground">
+        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
           Kind of work
-          <select className={cn(FIELD, "mt-0.5 block")} value={current.kind} onChange={(e) => go({ kind: e.target.value })}>
-            <option value="">All</option>
-            {kinds.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-        </label>
+          <Select
+            value={current.kind || ALL}
+            items={{ [ALL]: "All", ...Object.fromEntries(kinds.map((k) => [k.value, k.label])) }}
+            onValueChange={(value) => go({ kind: value === ALL ? "" : String(value) })}
+          >
+            <SelectTrigger className="w-48" aria-label="Kind of work">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All</SelectItem>
+              {kinds.map((k) => (
+                <SelectItem key={k.value} value={k.value}>
+                  {k.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       )}
     </div>
+  );
+}
+
+/** A date picked with the app's own calendar (follows the light/dark theme), as YYYY-MM-DD. */
+function DatePick({ value, label, onChange }: { value: string; label: string; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const date = parseISODate(value);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={<Button type="button" variant="outline" className="h-8 w-40 justify-start gap-2 font-normal" />}
+        aria-label={label}
+      >
+        <CalendarIcon className="size-4" />
+        {date ? (
+          date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+        ) : (
+          <span className="text-muted-foreground">Pick a date</span>
+        )}
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="single"
+          selected={date}
+          onSelect={(next) => {
+            if (next) onChange(toISODateString(next));
+            setOpen(false);
+          }}
+          disabled={{ after: new Date() }}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
