@@ -155,7 +155,7 @@ export default async function PersonActivityPage({
       {s && (
         <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
           <StatCard label="Messages sent" value={s.sent} />
-          <StatCard label="Read rate" value={percent(s.read, s.sent)} hint={`Delivered or read: ${percent(s.delivered, s.sent)}`} />
+          <StatCard label="Read rate" value={percent(s.read, s.sent)} hint={`Delivered or read: ${percent(s.delivered_or_read, s.sent)}`} />
           <StatCard label="Contacts who replied" value={s.replies} />
           <StatCard label="Notes added" value={s.notes} />
           <StatCard label="Follow-ups done" value={s.followups_done} hint={`${s.followups_overdue} overdue now`} />

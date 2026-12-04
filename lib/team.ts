@@ -102,7 +102,7 @@ export const BROADCAST_SENDER_JOIN = `left join (
 export type MemberStats = TeamMember & {
   last_active_at: string | null;
   sent: number;
-  delivered: number;
+  delivered_or_read: number;
   read: number;
   replies: number;
   notes: number;
@@ -129,7 +129,7 @@ export async function getMemberStats(ids: string[], range: DateRange): Promise<M
      select u.id, u.name, u.email, u.role, u.status,
             (select max(l.occurred_at) from public.activity_log l where l.actor_id = u.id) as last_active_at,
             (select count(*)::int from sent s where s.sender = u.id) as sent,
-            (select count(*)::int from sent s where s.sender = u.id and s.status in ('delivered', 'read')) as delivered,
+            (select count(*)::int from sent s where s.sender = u.id and s.status in ('delivered', 'read')) as delivered_or_read,
             (select count(*)::int from sent s where s.sender = u.id and s.status = 'read') as read,
             -- contacts that wrote back after a message this person sent in the range
             (select count(distinct s.contact_id)::int from sent s

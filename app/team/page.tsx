@@ -171,7 +171,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
         <StatCard
           label="Read rate"
           value={percent(total((s) => s.read), sent)}
-          hint={`Delivered or read: ${percent(total((s) => s.delivered), sent)}`}
+          hint={`Delivered or read: ${percent(total((s) => s.delivered_or_read), sent)}`}
         />
         <StatCard label="Contacts who replied" value={total((s) => s.replies)} />
         <StatCard label="Notes added" value={total((s) => s.notes)} />
@@ -193,8 +193,11 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                   <th className="px-3 py-2 font-medium">Role</th>
                   <th className="px-3 py-2 font-medium">Last active</th>
                   <th className="px-3 py-2 font-medium">Msgs sent</th>
-                  <th className="px-3 py-2 font-medium" title="Share of the messages that were delivered / read">
-                    Delivered / read
+                  <th
+                    className="px-3 py-2 font-medium"
+                    title="First figure: share of messages delivered or read (includes the read ones). Second figure: share read."
+                  >
+                    Delivered or read / read
                   </th>
                   <th className="px-3 py-2 font-medium" title="Contacts who wrote back after a message they sent">
                     Replies
@@ -218,7 +221,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                     <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{formatWhen(s.last_active_at)}</td>
                     <td className="px-3 py-2.5 tabular-nums">{s.sent}</td>
                     <td className="px-3 py-2.5 tabular-nums text-muted-foreground">
-                      {percent(s.delivered, s.sent)} / {percent(s.read, s.sent)}
+                      {percent(s.delivered_or_read, s.sent)} / {percent(s.read, s.sent)}
                     </td>
                     <td className="px-3 py-2.5 tabular-nums">{s.replies}</td>
                     <td className="px-3 py-2.5 tabular-nums">{s.notes}</td>
