@@ -16,6 +16,7 @@ import {
   MessageCircle,
   CalendarClock,
   UserCog,
+  Activity,
 } from "lucide-react";
 import { useSidebar } from "@/components/sidebar-provider";
 import { TAG_OPTIONS } from "@/lib/tags";
@@ -36,7 +37,7 @@ import {
 
 // `capability`: shown only to roles that have it (lib/permissions.ts). Hiding a
 // link is only cosmetic; the pages themselves check the role.
-const navItems: Array<{ href: string; label: string; icon: typeof Users; capability?: Capability }> = [
+const navItems: Array<{ href: string; label: string; icon: typeof Users; capability?: Capability; userLabel?: string }> = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/unread-messages", label: "Unread Messages", icon: MessageCircle },
@@ -45,6 +46,7 @@ const navItems: Array<{ href: string; label: string; icon: typeof Users; capabil
   { href: "/follow-ups", label: "Follow-ups", icon: CalendarClock },
   { href: "/broadcasts", label: "Broadcasts", icon: Megaphone, capability: "broadcasts.manage" },
   { href: "/templates", label: "Templates", icon: FileText, capability: "templates.manage" },
+  { href: "/team", label: "Team activity", userLabel: "My activity", icon: Activity },
   { href: "/users", label: "Users", icon: UserCog, capability: "users.view" },
 ];
 
@@ -122,7 +124,7 @@ export function AppSidebar() {
       {navItems
         .filter((item) => !item.capability || (role !== null && can(role, item.capability)))
         .map((item) => {
-        const isActive = pathname === item.href || (item.href === "/users" && pathname.startsWith("/users/"));
+        const isActive = pathname === item.href || ((item.href === "/users" || item.href === "/team") && pathname.startsWith(`${item.href}/`));
         const Icon = item.icon;
         return (
           <Link
@@ -137,7 +139,7 @@ export function AppSidebar() {
             )}
           >
             <Icon className="h-3.5 w-3.5 shrink-0" />
-            <span className="flex-1">{item.label}</span>
+            <span className="flex-1">{role === "user" && item.userLabel ? item.userLabel : item.label}</span>
             {item.href === "/unread-messages" && unreadCount > 0 && (
               <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary-foreground">
                 {unreadCount > 99 ? "99+" : unreadCount}

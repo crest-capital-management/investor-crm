@@ -26,6 +26,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "backup.upload": "Backup file uploaded",
   "backup.restore": "Backup restored",
   "export.contacts": "Contacts exported",
+  "export.activity": "Activity exported",
   "contact.create": "Contact added",
   "contact.update": "Contact edited",
   "contact.view": "Contact opened",
