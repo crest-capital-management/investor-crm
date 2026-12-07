@@ -5,7 +5,7 @@ import { hasRole, type Role } from "@/lib/roles";
 import { currentSession } from "@/lib/session";
 
 const PROTECTED_ROUTE =
-  /^(?:\/dashboard|\/contacts|\/groups|\/investors|\/follow-ups|\/my-profile|\/settings|\/security-log|\/broadcasts|\/templates|\/unread-messages|\/users|\/team)(?:\/|$)/;
+  /^(?:\/dashboard|\/contacts|\/groups|\/investors|\/follow-ups|\/my-profile|\/settings|\/security-log|\/broadcasts|\/templates|\/unread-messages|\/users|\/team|\/recent-chats)(?:\/|$)/;
 
 /**
  * API routes anyone may call: they check their own credentials instead of a
