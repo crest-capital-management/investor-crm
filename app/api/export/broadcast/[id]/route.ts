@@ -153,11 +153,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const headerRow = sheet.getRow(1);
   headerRow.font = { bold: true };
   headerRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE5E7EB" } };
-  for (const row of rows) {
-    // Text starting with = + - @ would run as a formula in Excel; prefix it so it stays text.
-    const cells = toCells(row).map((cell) => (/^[=+\-@]/.test(cell) ? `'${cell}` : cell));
-    sheet.addRow(cells);
-  }
+  // ExcelJS stores these as text cells, so a value starting with "=" is never run as a formula
+  // (same as the contacts Excel export).
+  for (const row of rows) sheet.addRow(toCells(row));
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: HEADER.length } };
   const body = Buffer.from(await workbook.xlsx.writeBuffer());
 
