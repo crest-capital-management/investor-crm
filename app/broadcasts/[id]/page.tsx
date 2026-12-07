@@ -16,6 +16,7 @@ import {
 } from "@/components/broadcast-send-summary";
 import { getBroadcastDeliveryResults } from "@/lib/broadcast-delivery";
 import { RetryFailedBroadcastButton } from "@/components/retry-failed-broadcast-button";
+import { DownloadBroadcastRecipientsButton } from "@/components/download-broadcast-recipients-button";
 import type {
   GroupOption,
   TemplateOption,
@@ -105,6 +106,11 @@ export default async function BroadcastDetailPage({ params }: PageProps) {
             <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium capitalize text-muted-foreground">
               {broadcastStatusDisplay(broadcast.status, broadcast.send_summary).label}
             </span>
+            {(isSent || isSending) && (
+              <div className="ml-auto">
+                <DownloadBroadcastRecipientsButton broadcastId={id} />
+              </div>
+            )}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
             {isSent || isSending

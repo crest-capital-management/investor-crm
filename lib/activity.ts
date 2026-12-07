@@ -48,6 +48,7 @@ export const ACTIVITY_ACTIONS = [
   "backup.restore",
   "export.contacts",
   "export.activity",
+  "export.broadcast",
   // Contacts
   "contact.create",
   "contact.update",
