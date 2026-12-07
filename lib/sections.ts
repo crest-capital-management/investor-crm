@@ -1,6 +1,6 @@
 import { contactScope } from "@/lib/access";
 import type { Principal } from "@/lib/auth";
-import { db, dbSystem } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { phoneMatch, sortByName, tagMatch } from "@/lib/pii";
 import type { ContactSection, SectionsInfo } from "@/lib/section-filter";
 import { isUuid } from "@/lib/validate";
@@ -47,7 +47,7 @@ export async function loadBroadcastContactChoices(): Promise<{
 }> {
   try {
     const [contacts, sections] = await Promise.all([
-      db
+      dbSystem
         .query<{ id: string; name: string; phone: string; section_id: string | null }>(
           "select id, name, phone, section_id from contacts where deleted_at is null",
         )
@@ -56,7 +56,7 @@ export async function loadBroadcastContactChoices(): Promise<{
     ]);
     return { contacts, sections };
   } catch {
-    const contacts = await db
+    const contacts = await dbSystem
       .query<{ id: string; name: string; phone: string }>(
         "select id, name, phone from contacts where deleted_at is null",
       )

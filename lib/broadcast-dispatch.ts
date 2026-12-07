@@ -1,6 +1,6 @@
 // scope: admin-only: broadcasts need broadcasts.manage; the scheduled job runs as the system.
 import { revalidatePath } from "next/cache";
-import { db, dbSystem } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { phoneHash, sortByName, tagMatch } from "@/lib/pii";
 import {
@@ -624,13 +624,13 @@ async function finalizeIfDone(broadcastId: string): Promise<BroadcastProgress> {
 
   // Names are encrypted, so the A-Z order (and the first 100) are taken here.
   const [skippedRows, failedRows] = await Promise.all([
-    db
+    dbSystem
       .query<{ name: string | null }>(
         `select name from broadcast_recipients where broadcast_id = $1 and status = 'skipped'`,
         [broadcastId],
       )
       .then((rows) => sortByName(rows).slice(0, 100)),
-    db
+    dbSystem
       .query<{ name: string | null; error: string | null }>(
         `select name, error from broadcast_recipients where broadcast_id = $1 and status = 'failed'`,
         [broadcastId],
@@ -866,7 +866,7 @@ export async function dispatchDueBroadcasts(): Promise<DispatchDueBroadcastsSumm
   }
 
   // A failed lookup here is treated as "nothing is sending".
-  const sending = await db
+  const sending = await dbSystem
     .query<{ id: string }>(
       `select id from broadcasts
         where status = 'sending' and deleted_at is null

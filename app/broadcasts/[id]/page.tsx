@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { isUuid } from "@/lib/validate";
-import { db, dbSystem } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { mediaStoragePathFromUrl } from "@/lib/storage";
 import { loadBroadcastContactChoices } from "@/lib/sections";
 import { BroadcastEditor } from "@/components/broadcast-editor";
@@ -37,12 +37,12 @@ export default async function BroadcastDetailPage({ params }: PageProps) {
 
   // A failed lookup leaves that picker empty, as before; a failed broadcast lookup is "not found".
   const [broadcastRow, groups, contactChoices, templates] = await Promise.all([
-    db
+    dbSystem
       .maybeOne<BroadcastData>("select * from broadcasts where id = $1 and deleted_at is null", [id])
       .catch(() => null),
     dbSystem.query<GroupOption>("select id, name from groups order by name asc").catch(() => []),
     loadBroadcastContactChoices(),
-    db
+    dbSystem
       .query<TemplateOption>(
         `select id, name, category, body_text, variables, approved_at, meta_template_id,
                 to_jsonb(t) ->> 'header_format' as header_format
@@ -68,7 +68,7 @@ export default async function BroadcastDetailPage({ params }: PageProps) {
   // Progress of a broadcast that is going out in batches.
   let sendingProgress: { done: number; total: number } | null = null;
   if (isSending) {
-    const progressCounts = await db
+    const progressCounts = await dbSystem
       .one<{ done: number; total: number }>(
         `select count(*) filter (where status in ('sent', 'skipped', 'failed'))::int as done,
                 count(*)::int as total

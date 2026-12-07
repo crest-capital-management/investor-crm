@@ -1,5 +1,5 @@
 // scope: checked-by-caller: messages are saved only by actions that checked canSeeContact, or by the system.
-import { db, isUniqueViolation, dbSystem } from "@/lib/db";
+import { isUniqueViolation, dbSystem } from "@/lib/db";
 import { attributionColumns } from "@/lib/attribution";
 import { encryptField } from "@/lib/encryption";
 
@@ -112,7 +112,7 @@ export async function insertOutboundMessage(
       // The webhook already saved this message (an echo arrived first): only
       // record who sent it.
       if (isUniqueViolation(err)) {
-        await db
+        await dbSystem
           .execute("update whatsapp_messages set sent_by = $2, origin = $3 where wamid = $1 and origin is null", [
             wamid,
             row.sent_by,

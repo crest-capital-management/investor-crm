@@ -3,7 +3,7 @@
 import { contactScope } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { db, dbAs } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings";
 import { getUnknownConversations } from "@/lib/unknown-numbers";
 import { truncate as truncateText } from "@/lib/format";
@@ -58,7 +58,7 @@ export async function getNotifications(): Promise<NotificationsResult> {
   // Each list comes with its total (count(*) over ()); a failed or switched-off query counts as empty.
   const [unreadList, followUpList, broadcasts] = await Promise.all([
     settings.notifyMessages
-      ? db
+      ? dbAs(principal)
           .query<UnreadRow & { total: number }>(
             `select u.*, count(*) over () as total from public.unread_conversations($1::uuid) u
               where ${unreadScope}
@@ -68,7 +68,7 @@ export async function getNotifications(): Promise<NotificationsResult> {
           .catch(() => [] as Array<UnreadRow & { total: number }>)
       : Promise.resolve([] as Array<UnreadRow & { total: number }>),
     settings.notifyFollowUps
-      ? db
+      ? dbAs(principal)
           .query<FollowUpRow & { total: number }>(
             `select id, contact_id, due_date, message, count(*) over () as total
                from follow_ups
@@ -80,7 +80,7 @@ export async function getNotifications(): Promise<NotificationsResult> {
           .catch(() => [] as Array<FollowUpRow & { total: number }>)
       : Promise.resolve([] as Array<FollowUpRow & { total: number }>),
     showBroadcasts
-      ? db
+      ? dbAs(principal)
           .query<BroadcastRow>(
             `select id, message_text, sent_at from broadcasts
               where status = 'sent' and deleted_at is null and sent_at >= $1

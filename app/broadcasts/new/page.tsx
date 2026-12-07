@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
-import { db, dbSystem } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { loadBroadcastContactChoices } from "@/lib/sections";
 import { BroadcastEditor } from "@/components/broadcast-editor";
 import type {
@@ -22,7 +22,7 @@ export default async function NewBroadcastPage() {
   const [groups, contactChoices, templates] = await Promise.all([
     dbSystem.query<GroupOption>("select id, name from groups order by name asc").catch(() => []),
     loadBroadcastContactChoices(),
-    db
+    dbSystem
       .query<TemplateOption>(
         `select id, name, category, body_text, variables, approved_at, meta_template_id,
                 to_jsonb(t) ->> 'header_format' as header_format

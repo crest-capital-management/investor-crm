@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { canSeeContact, CONTACT_NOT_FOUND, contactScope } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { db, dbAs } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { isUuid } from "@/lib/sql";
 import { getUnknownConversations } from "@/lib/unknown-numbers";
 
@@ -16,7 +16,7 @@ export async function getUnreadConversationCount(): Promise<number> {
   const params: unknown[] = [principal.id];
   const scope = contactScope(principal, params, "u.contact_id");
   const [count, unknown] = await Promise.all([
-    db
+    dbAs(principal)
       .one<{ n: number }>(`select count(*)::int as n from public.unread_conversations($1::uuid) u where ${scope}`, params)
       .then((row) => row.n)
       .catch(() => 0),

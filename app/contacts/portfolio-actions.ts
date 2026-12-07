@@ -4,7 +4,7 @@ import { logActivitySafe } from "@/lib/activity";
 import { canModifyOwn, NOT_YOURS_ERROR, withCanModify } from "@/lib/attribution";
 import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
 import { requireActionAuth, type Principal } from "@/lib/auth";
-import { db, dbAs } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { encryptField, encryptJson } from "@/lib/encryption";
 import { withDecryptedAnalysis } from "@/lib/pii";
 import { analyzePortfolioUpdate, portfolioFileKind } from "@/lib/portfolio-analysis";
@@ -164,7 +164,7 @@ export async function analyzePortfolioUpdateById(
 
   let previousRow: { analysis: PortfolioAnalysis | null; title: string | null; file_name: string; created_at: string } | null;
   try {
-    previousRow = await db
+    previousRow = await dbAs(principal)
       .maybeOne<{ analysis: PortfolioAnalysis | null; title: string | null; file_name: string; created_at: string }>(
         `select analysis, title, file_name, created_at
            from public.portfolio_updates

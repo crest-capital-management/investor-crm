@@ -35,8 +35,9 @@ function* files(dir) {
 // Row-level security (migration 010): a file that reads contact tables must say who is
 // asking, with dbAs(principal) or dbSystem from lib/db.ts. The plain `db` helpers send no
 // identity, so the database (as crm_app) would answer with no rows.
-const PLAIN_DB = /\bdb\.(?:query|one|maybeOne|execute|tx)\b/;
-const RLS_TABLES = /\b(?:from|join|update|into)\s+(?:public\.)?(?:contacts|interactions|follow_ups|whatsapp_messages|portfolio_updates|contact_groups|groups|contact_reads|user_access_grants)\b/i;
+// \s* also catches a call split over lines ("db\n  .query(...)"), which PR 42 review found slipping through.
+const PLAIN_DB = /\bdb\s*\.(?:query|one|maybeOne|execute|tx)\b/;
+const RLS_TABLES = /\b(?:from|join|update|into)\s+(?:public\.)?(?:contacts|interactions|follow_ups|whatsapp_messages|portfolio_updates|contact_groups|groups|contact_reads|user_access_grants|unread_conversations)\b/i;
 const plainDb = [];
 const problems = [];
 for (const dir of ["app", "lib"]) {
