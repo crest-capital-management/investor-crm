@@ -12,11 +12,20 @@ import { ALL_SECTIONS, inSection, type SectionsInfo } from "@/lib/section-filter
 import { TagFilter } from "@/components/tag-filter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { buildSearchIndex, searchContacts } from "@/lib/contact-search";
 import { getPageRange, getTotalPages, PAGE_SIZE } from "@/lib/pagination";
 import { useAllRows } from "@/lib/use-all-rows";
 import { useRole } from "@/components/role-provider";
 import { can } from "@/lib/permissions";
+import { NOT_VISIBLE_TO_ANY } from "@/lib/access-choice";
+
+const ANYONE = "all";
+
+/** The "Visible to" filter: with a person chosen, only contacts in their id set (none while it loads). */
+function allowed(id: string, visible: string, ids: Set<string> | null): boolean {
+  return !visible || (ids ? ids.has(id) : false);
+}
 
 /**
  * The Contacts list: search box, tag filter, table and paging. Once all
@@ -32,6 +41,8 @@ export function ContactsExplorer({
   initialSearch,
   initialTags,
   initialPage,
+  accessUsers = [],
+  initialVisible = "",
 }: {
   /** Null before the sections database change is applied (no tabs then). */
   sectionsInfo: SectionsInfo | null;
@@ -42,21 +53,39 @@ export function ContactsExplorer({
   initialSearch: string;
   initialTags: string[];
   initialPage: number;
+  /** Admins and up: the people the "Visible to" filter offers. */
+  accessUsers?: { id: string; label: string }[];
+  /** The "Visible to" choice from the address ("" for none). */
+  initialVisible?: string;
 }) {
   const [search, setSearch] = useState(initialSearch);
   const [tags, setTags] = useState<string[]>(initialTags);
   const [section, setSection] = useState(initialSection);
   const [page, setPage] = useState(initialPage);
+  const [visible, setVisible] = useState(initialVisible);
+  // Ids behind the "Visible to" choice, fetched when it is picked (null while loading or when none is picked).
+  const [visibleIds, setVisibleIds] = useState<Set<string> | null>(null);
   const deferredSearch = useDeferredValue(search);
   const role = useRole();
   const canExport = role !== null && can(role, "contacts.export");
+  const canFilterByUser = role !== null && can(role, "access.manage");
+
+  useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController();
+    fetch(`/api/contacts/visible?user=${encodeURIComponent(visible)}`, { cache: "no-store", signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { ids?: string[] } | null) => setVisibleIds(data?.ids ? new Set(data.ids) : null))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [visible]);
 
   const allContacts = useAllRows<ContactRow>("/api/contacts/index", "contacts", serverContacts);
   const serverIndex = useMemo(() => buildSearchIndex(serverContacts), [serverContacts]);
   const fullIndex = useMemo(() => (allContacts ? buildSearchIndex(allContacts) : null), [allContacts]);
   const sectionIndex = useMemo(
-    () => (fullIndex ? fullIndex.filter((entry) => inSection(entry.contact, section)) : null),
-    [fullIndex, section],
+    () => (fullIndex ? fullIndex.filter((entry) => inSection(entry.contact, section) && allowed(entry.contact.id, visible, visibleIds)) : null),
+    [fullIndex, section, visible, visibleIds],
   );
 
   const view = useMemo(() => {
@@ -74,14 +103,14 @@ export function ContactsExplorer({
       };
     }
     // Not loaded yet: filter the page the server sent.
-    const unchanged = !trimmed && tags.join(",") === initialTags.join(",") && section === initialSection;
+    const unchanged = !trimmed && tags.join(",") === initialTags.join(",") && section === initialSection && visible === initialVisible;
     if (unchanged) return { rows: serverContacts, total: serverFilteredCount, page: initialPage, matchingIds: undefined };
-    const matches = searchContacts(serverIndex, trimmed, tags).filter((contact) => inSection(contact, section));
+    const matches = searchContacts(serverIndex, trimmed, tags).filter((contact) => inSection(contact, section) && allowed(contact.id, visible, visibleIds));
     return { rows: matches, total: matches.length, page: 1, matchingIds: undefined };
-  }, [deferredSearch, tags, section, page, sectionIndex, serverContacts, serverIndex, serverFilteredCount, initialPage, initialTags, initialSection]);
+  }, [deferredSearch, tags, section, page, sectionIndex, serverContacts, serverIndex, serverFilteredCount, initialPage, initialTags, initialSection, visible, visibleIds, initialVisible]);
 
   // Export choices: the current section/search/filter results (when one is applied), or everything.
-  const isFiltered = Boolean(deferredSearch.trim()) || tags.length > 0 || section !== ALL_SECTIONS;
+  const isFiltered = Boolean(deferredSearch.trim()) || tags.length > 0 || section !== ALL_SECTIONS || Boolean(visible);
   const exportOptions: ExportOption[] = [
     ...(isFiltered && view.matchingIds
       ? [
@@ -99,10 +128,11 @@ export function ContactsExplorer({
     if (section !== ALL_SECTIONS) params.set("section", section);
     if (deferredSearch.trim()) params.set("search", deferredSearch.trim());
     if (tags.length > 0) params.set("tags", tags.join(","));
+    if (visible) params.set("visible", visible);
     if (view.page > 1) params.set("page", String(view.page));
     const query = params.toString();
     window.history.replaceState(window.history.state, "", query ? `?${query}` : window.location.pathname);
-  }, [deferredSearch, tags, section, view.page]);
+  }, [deferredSearch, tags, section, visible, view.page]);
 
   // The tab counts follow the loaded list (so they update right after a move), else the server's.
   const tabsInfo = useMemo(() => {
@@ -127,6 +157,12 @@ export function ContactsExplorer({
 
   function handleSearchChange(value: string) {
     setSearch(value);
+    setPage(1);
+  }
+
+  function handleVisibleChange(next: string) {
+    setVisible(next);
+    setVisibleIds(null);
     setPage(1);
   }
 
@@ -161,6 +197,30 @@ export function ContactsExplorer({
           )}
         </div>
         <TagFilter selectedTags={tags} onTagsChange={handleTagsChange} />
+        {canFilterByUser && (
+          <Select
+            value={visible || ANYONE}
+            items={{
+              [ANYONE]: "Visible to: anyone",
+              [NOT_VISIBLE_TO_ANY]: "Not visible to any user",
+              ...Object.fromEntries(accessUsers.map((u) => [u.id, `Visible to: ${u.label}`])),
+            }}
+            onValueChange={(value) => handleVisibleChange(value === ANYONE ? "" : String(value))}
+          >
+            <SelectTrigger className="h-10 w-56" aria-label="Visible to">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANYONE}>Visible to: anyone</SelectItem>
+              <SelectItem value={NOT_VISIBLE_TO_ANY}>Not visible to any user</SelectItem>
+              {accessUsers.map((u) => (
+                <SelectItem key={u.id} value={u.id}>
+                  Visible to: {u.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
         {canExport && <ExportContactsMenu options={exportOptions} />}
       </div>
 

@@ -50,7 +50,7 @@ export async function getNotifications(): Promise<NotificationsResult> {
 
   // Users get only their own contacts' messages and follow-ups, and no broadcasts
   // or unsaved numbers (lib/access.ts, lib/permissions.ts).
-  const unreadParams: unknown[] = [];
+  const unreadParams: unknown[] = [principal.id];
   const unreadScope = contactScope(principal, unreadParams, "u.contact_id");
   const followUpParams: unknown[] = [todayStr];
   const followUpScope = contactScope(principal, followUpParams, "contact_id");
@@ -60,7 +60,7 @@ export async function getNotifications(): Promise<NotificationsResult> {
     settings.notifyMessages
       ? db
           .query<UnreadRow & { total: number }>(
-            `select u.*, count(*) over () as total from public.unread_conversations() u
+            `select u.*, count(*) over () as total from public.unread_conversations($1::uuid) u
               where ${unreadScope}
               order by u.last_message_at desc limit $${unreadParams.length + 1}`,
             [...unreadParams, MAX_PER_KIND],

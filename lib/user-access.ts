@@ -1,6 +1,7 @@
 // scope: admin-only: used by the Users & access screens and the contact Access card (access.manage).
 import { db } from "@/lib/db";
 import { tagHash } from "@/lib/pii";
+import { NOT_VISIBLE_TO_ANY } from "@/lib/access-choice";
 import { TAG_OPTIONS } from "@/lib/tags";
 
 /**
@@ -162,4 +163,34 @@ export async function loadVisibleContacts(userId: string): Promise<VisibleContac
   return rows
     .map((row) => ({ id: row.id, name: row.name || "Unnamed contact", phone: row.phone, reasons: reasonsFrom(row, tags) }))
     .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+}
+
+/** The people the Contacts list can be filtered by ("Visible to"): active accounts with the user role. */
+export async function listAccessUsers(): Promise<{ id: string; label: string }[]> {
+  const rows = await db.query<AccessUser>(
+    `select id, name, email from public.crm_users where role = 'user' and status = 'active' order by coalesce(nullif(name, ''), email)`,
+  );
+  return rows.map((row) => ({ id: row.id, label: row.name || row.email }));
+}
+
+/**
+ * Contact ids for the "Visible to" filter: what one user can see, or (for
+ * NOT_VISIBLE_TO_ANY) the active contacts no user can see yet. Null when the
+ * value is not a user id, so a hand-typed address is ignored.
+ */
+export async function contactIdsVisibleTo(choice: string): Promise<string[] | null> {
+  if (choice === NOT_VISIBLE_TO_ANY) {
+    const rows = await db.query<{ id: string }>(
+      `select c.id from public.contacts c where c.deleted_at is null
+       except
+       select public.visible_contact_ids(u.id) from public.crm_users u where u.role = 'user' and u.status = 'active'`,
+    );
+    return rows.map((row) => row.id);
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(choice)) return null;
+  const rows = await db.query<{ id: string }>(
+    `select public.visible_contact_ids(u.id) as id from public.crm_users u where u.id = $1::uuid and u.role = 'user'`,
+    [choice],
+  );
+  return rows.map((row) => row.id);
 }

@@ -327,11 +327,21 @@ begin
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.unread_conversations()
- RETURNS TABLE(contact_id uuid, unread_count bigint, last_message_at timestamp with time zone, last_message_text text, last_media_url text)
- LANGUAGE sql
- STABLE
-AS $function$
+-- Per-user unread (formerly azure/migrations/009_per_user_unread.sql).
+create table public.contact_reads (
+  user_id    uuid not null references public.crm_users (id) on delete cascade,
+  contact_id uuid not null references public.contacts (id) on delete cascade,
+  read_at    timestamp with time zone not null default now(),
+  primary key (user_id, contact_id)
+);
+
+create index contact_reads_contact_idx on public.contact_reads (contact_id);
+
+create or replace function public.unread_conversations(p_user uuid default null)
+ returns table(contact_id uuid, unread_count bigint, last_message_at timestamp with time zone, last_message_text text, last_media_url text)
+ language sql
+ stable
+as $function$
   select
     m.contact_id,
     count(*) as unread_count,
@@ -344,7 +354,17 @@ AS $function$
    and c.deleted_at is null
   where m.direction = 'in'
     and m.deleted_at is null
-    and m.sent_at > coalesce(c.last_read_at, '-infinity'::timestamptz)
+    and m.sent_at > greatest(
+      coalesce(c.last_read_at, '-infinity'::timestamptz),
+      case
+        when p_user is not null then coalesce(
+          (select r.read_at from public.contact_reads r where r.contact_id = c.id and r.user_id = p_user),
+          '-infinity'::timestamptz)
+        else coalesce(
+          (select max(r.read_at) from public.contact_reads r where r.contact_id = c.id),
+          '-infinity'::timestamptz)
+      end
+    )
     and m.sent_at > coalesce(
       (
         select max(o.sent_at)
