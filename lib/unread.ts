@@ -1,6 +1,6 @@
 import { contactScope } from "@/lib/access";
 import type { Principal } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 
 /**
  * Unread inbound WhatsApp message counts keyed by contact id, from the
@@ -12,7 +12,7 @@ export async function getUnreadCountsByContact(principal: Principal): Promise<Re
   let rows: Array<{ contact_id: string; unread_count: number }>;
   try {
     const params: unknown[] = [principal.id];
-    rows = await db.query<{ contact_id: string; unread_count: number }>(
+    rows = await dbAs(principal).query<{ contact_id: string; unread_count: number }>(
       `select u.contact_id, u.unread_count from public.unread_conversations($1::uuid) u
         where ${contactScope(principal, params, "u.contact_id")}`,
       params,

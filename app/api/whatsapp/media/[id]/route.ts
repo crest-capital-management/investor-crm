@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { isUuid } from "@/lib/sql";
 import { contactScope } from "@/lib/access";
@@ -37,7 +37,7 @@ export async function GET(
   try {
     const params: unknown[] = [id];
     message = isUuid(id)
-      ? await db.maybeOne<{ id: string; media_url: string | null }>(
+      ? await dbAs(principal).maybeOne<{ id: string; media_url: string | null }>(
           `select id, media_url from whatsapp_messages
             where id = $1::uuid and deleted_at is null and ${contactScope(principal, params, "contact_id")}`,
           params,
@@ -59,7 +59,7 @@ export async function GET(
 
   try {
     const storedUrl = await storeInboundWhatsAppMedia(mediaId);
-    await db.execute("update whatsapp_messages set media_url = $1 where id = $2::uuid", [encryptField(storedUrl), id]);
+    await dbAs(principal).execute("update whatsapp_messages set media_url = $1 where id = $2::uuid", [encryptField(storedUrl), id]);
     return openStoredUrl(storedUrl);
   } catch {
     return new NextResponse(

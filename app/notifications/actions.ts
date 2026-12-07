@@ -3,7 +3,7 @@
 import { contactScope } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { db } from "@/lib/db";
+import { db, dbAs } from "@/lib/db";
 import { getAppSettings } from "@/lib/settings";
 import { getUnknownConversations } from "@/lib/unknown-numbers";
 import { truncate as truncateText } from "@/lib/format";
@@ -105,7 +105,7 @@ export async function getNotifications(): Promise<NotificationsResult> {
   const contactNames = new Map<string, string>();
   if (contactIds.length) {
     try {
-      const contacts = await db.query<{ id: string; name: string }>(
+      const contacts = await dbAs(principal).query<{ id: string; name: string }>(
         "select id, name from contacts where id = any($1::uuid[])",
         [contactIds],
       );

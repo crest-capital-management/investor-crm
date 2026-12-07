@@ -8,7 +8,7 @@ import { normalizeGroupMembers, type GroupContactRelation } from "@/lib/group-me
 import { contactScope, groupScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { decryptJsonContact } from "@/lib/pii";
 import { PAGE_SIZE, getTotalPages, parsePage } from "@/lib/pagination";
 import { ilikeAny, pageClause } from "@/lib/sql";
@@ -43,7 +43,7 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
 
   let totalCount: number;
   try {
-    const row = await db.one<{ count: number }>(
+    const row = await dbAs(principal).one<{ count: number }>(
       `select count(*)::int as count from public.groups g ${where}`,
       filterParams,
     );
@@ -59,7 +59,7 @@ export default async function GroupsPage({ searchParams }: { searchParams: Promi
   try {
     const params = [...filterParams];
     const memberScope = contactScope(principal, params, "cg.contact_id");
-    data = await db.query<GroupQueryRow>(
+    data = await dbAs(principal).query<GroupQueryRow>(
       `select g.id, g.name, g.created_at,
          coalesce((
            select json_agg(json_build_object(

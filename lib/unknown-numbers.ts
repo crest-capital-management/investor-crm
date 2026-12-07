@@ -1,5 +1,5 @@
 // scope: admin-only: every caller checks unknown_numbers.view first.
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 
 export interface UnknownConversation {
   /** 10-digit local number, as contacts are stored. */
@@ -26,7 +26,7 @@ export async function getUnknownConversations(): Promise<UnknownConversation[]> 
   };
   let data: Row[];
   try {
-    data = await db.query<Row>(
+    data = await dbSystem.query<Row>(
       `select phone, profile_name, message_text, media_url, sent_at
          from whatsapp_messages
         where contact_id is null and direction = 'in' and phone is not null and deleted_at is null

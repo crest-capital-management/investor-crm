@@ -1,5 +1,5 @@
 // scope: admin-only: used by the Users & access screens and the contact Access card (access.manage).
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { tagHash } from "@/lib/pii";
 import { NOT_VISIBLE_TO_ANY } from "@/lib/access-choice";
 import { TAG_OPTIONS } from "@/lib/tags";
@@ -75,7 +75,7 @@ function reasonsFrom(row: ReasonColumns, tags: Map<string, string>): AccessReaso
 
 /** Which users (role user, switched on) can see a contact, and why. */
 export async function accessReasonsForContact(contactId: string): Promise<ContactAccessEntry[]> {
-  const rows = await db.query<AccessUser & ReasonColumns>(
+  const rows = await dbSystem.query<AccessUser & ReasonColumns>(
     `select u.id, u.name, u.email, ${reasonColumns("u.id")}
        from public.crm_users u
        cross join public.contacts c
@@ -94,7 +94,7 @@ export async function accessReasonsForContact(contactId: string): Promise<Contac
 
 /** Everything a user was given, newest first. */
 export async function loadUserGrants(userId: string): Promise<UserGrant[]> {
-  const rows = await db.query<{
+  const rows = await dbSystem.query<{
     id: string;
     contact_id: string | null;
     section_id: string | null;
@@ -153,7 +153,7 @@ export async function loadUserGrants(userId: string): Promise<UserGrant[]> {
 
 /** Every contact a user can see, with why (the "can see N contacts" preview). */
 export async function loadVisibleContacts(userId: string): Promise<VisibleContact[]> {
-  const rows = await db.query<{ id: string; name: string | null; phone: string | null } & ReasonColumns>(
+  const rows = await dbSystem.query<{ id: string; name: string | null; phone: string | null } & ReasonColumns>(
     `select c.id, c.name, c.phone, ${reasonColumns("$1::uuid")}
        from public.contacts c
       where c.id in (select public.visible_contact_ids($1::uuid))`,
@@ -167,7 +167,7 @@ export async function loadVisibleContacts(userId: string): Promise<VisibleContac
 
 /** The people the Contacts list can be filtered by ("Visible to"): active accounts with the user role. */
 export async function listAccessUsers(): Promise<{ id: string; label: string }[]> {
-  const rows = await db.query<AccessUser>(
+  const rows = await dbSystem.query<AccessUser>(
     `select id, name, email from public.crm_users where role = 'user' and status = 'active' order by coalesce(nullif(name, ''), email)`,
   );
   return rows.map((row) => ({ id: row.id, label: row.name || row.email }));
@@ -180,7 +180,7 @@ export async function listAccessUsers(): Promise<{ id: string; label: string }[]
  */
 export async function contactIdsVisibleTo(choice: string): Promise<string[] | null> {
   if (choice === NOT_VISIBLE_TO_ANY) {
-    const rows = await db.query<{ id: string }>(
+    const rows = await dbSystem.query<{ id: string }>(
       `select c.id from public.contacts c where c.deleted_at is null
        except
        select public.visible_contact_ids(u.id) from public.crm_users u where u.role = 'user' and u.status = 'active'`,
@@ -188,7 +188,7 @@ export async function contactIdsVisibleTo(choice: string): Promise<string[] | nu
     return rows.map((row) => row.id);
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(choice)) return null;
-  const rows = await db.query<{ id: string }>(
+  const rows = await dbSystem.query<{ id: string }>(
     `select public.visible_contact_ids(u.id) as id from public.crm_users u where u.id = $1::uuid and u.role = 'user'`,
     [choice],
   );

@@ -1,6 +1,6 @@
 import { contactScope } from "@/lib/access";
 import type { Principal } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 
 /**
  * Recent chats (admin hierarchy step 5b; admin-hierarchy-plan.md §6.4):
@@ -119,7 +119,7 @@ export async function getRecentChats(
   const size = Math.floor(opts.pageSize);
   type Row = Omit<RecentChat, "name" | "phone"> & { total_rows: number };
   const fetchPage = (number: number) =>
-    db.query<Row>(
+    dbAs(principal).query<Row>(
       `${base}
        select c.contact_id, c.last_at, c.last_direction, c.last_text, c.last_has_media, c.out_at, c.out_status,
               c.out_origin, c.out_sender_id, c.out_sender_name, c.replied, count(*) over ()::int as total_rows
@@ -133,7 +133,7 @@ export async function getRecentChats(
   let total = found[0]?.total_rows ?? 0;
   if (found.length === 0 && page > 1) {
     // A page past the end shows the last page (one more query, only then).
-    total = (await db.one<{ n: number }>(`${base} select count(*)::int as n from chats c ${where}`, params)).n;
+    total = (await dbAs(principal).one<{ n: number }>(`${base} select count(*)::int as n from chats c ${where}`, params)).n;
     page = Math.max(1, Math.ceil(total / size));
     found = total > 0 ? await fetchPage(page) : [];
   }
@@ -144,7 +144,7 @@ export async function getRecentChats(
   if (rows.length === 0) return { rows: [], total, page };
 
   // Names and numbers (encrypted columns, decrypted on read) for the rows shown only.
-  const people = await db.query<{ id: string; name: string | null; phone: string | null }>(
+  const people = await dbAs(principal).query<{ id: string; name: string | null; phone: string | null }>(
     "select id, name, phone from public.contacts where id = any($1::uuid[])",
     [rows.map((r) => r.contact_id)],
   );

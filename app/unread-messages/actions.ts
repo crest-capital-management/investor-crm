@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { canSeeContact, CONTACT_NOT_FOUND, contactScope } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { db } from "@/lib/db";
+import { db, dbAs } from "@/lib/db";
 import { isUuid } from "@/lib/sql";
 import { getUnknownConversations } from "@/lib/unknown-numbers";
 
@@ -36,7 +36,7 @@ export async function markConversationRead(contactId: string) {
   if (!(await canSeeContact(principal, normalizedContactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   try {
-    await db.execute(
+    await dbAs(principal).execute(
       `insert into public.contact_reads (user_id, contact_id, read_at) values ($1::uuid, $2::uuid, now())
        on conflict (user_id, contact_id) do update set read_at = excluded.read_at`,
       [principal.id, normalizedContactId],
@@ -56,7 +56,7 @@ export async function markAllConversationsRead() {
   let contactIds: string[];
   try {
     const params: unknown[] = [principal.id];
-    const data = await db.query<{ contact_id: string }>(
+    const data = await dbAs(principal).query<{ contact_id: string }>(
       `select u.contact_id from public.unread_conversations($1::uuid) u where ${contactScope(principal, params, "u.contact_id")}`,
       params,
     );
@@ -67,7 +67,7 @@ export async function markAllConversationsRead() {
   if (contactIds.length === 0) return { success: true as const, marked: 0 };
 
   try {
-    await db.execute(
+    await dbAs(principal).execute(
       `insert into public.contact_reads (user_id, contact_id, read_at)
        select $1::uuid, c, now() from unnest($2::uuid[]) as c
        on conflict (user_id, contact_id) do update set read_at = excluded.read_at`,

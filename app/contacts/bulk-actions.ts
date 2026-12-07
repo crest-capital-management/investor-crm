@@ -4,9 +4,9 @@
 import { revalidatePath } from "next/cache";
 
 import { logActivitySafe } from "@/lib/activity";
-import { requireActionRole } from "@/lib/auth";
+import { requireActionRole, type Principal } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { emailHash, tagColumns } from "@/lib/pii";
 import { PROTECTED_TAGS, TAG_OPTIONS } from "@/lib/tags";
@@ -29,7 +29,7 @@ export async function bulkChangeTags(
   mode: BulkTagMode,
   tag: string,
 ): Promise<{ success: true; updated: number } | { error: string }> {
-  const { error: authError, userId } = await requireActionRole(minRole("contacts.bulk_edit"));
+  const { error: authError, userId, principal } = await requireActionRole(minRole("contacts.bulk_edit"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(ids)) return { error: INVALID_ID_ERROR };
 
@@ -47,7 +47,7 @@ export async function bulkChangeTags(
       // Tags are encrypted, so the change is worked out here on the decrypted tags
       // (replaces public.bulk_change_contact_tags). The rows are locked while they
       // change, so a chunk is all or nothing.
-      updated += await db.tx(async (tx) => {
+      updated += await dbAs(principal).tx(async (tx) => {
         const rows = await tx.query<{ id: string; tags: string[] | null }>(
           "select id, tags from public.contacts where id = any($1::uuid[]) and deleted_at is null for update",
           [contactIds.slice(i, i + CHUNK)],
@@ -156,12 +156,13 @@ type UpdateItem = {
 
 
 async function planUpdate(
+  principal: Principal,
   rows: ContactUpdateRow[],
   tagMode: TagUpdateMode,
 ): Promise<{ preview: ContactUpdatePreview; items: UpdateItem[] } | { error: string }> {
   let existing: ExistingContact[];
   try {
-    existing = await db.query<ExistingContact>(
+    existing = await dbAs(principal).query<ExistingContact>(
       `select id, name, phone, email, company, notes, date_saved, tags
          from public.contacts
         where deleted_at is null
@@ -301,12 +302,12 @@ export async function previewContactUpdate(
   rows: ContactUpdateRow[],
   tagMode: TagUpdateMode,
 ): Promise<{ preview: ContactUpdatePreview } | { error: string }> {
-  const { error: authError } = await requireActionRole(minRole("contacts.import"));
+  const { error: authError, principal } = await requireActionRole(minRole("contacts.import"));
   if (authError) return { error: "Unauthorized" };
   if (!Array.isArray(rows) || rows.length === 0) return { error: "The file has no rows." };
   if (rows.length > 20000) return { error: "That file is too large. Please split it into smaller files." };
 
-  const plan = await planUpdate(rows, tagMode === "replace" ? "replace" : "add");
+  const plan = await planUpdate(principal, rows, tagMode === "replace" ? "replace" : "add");
   if ("error" in plan) return plan;
   return { preview: plan.preview };
 }
@@ -316,12 +317,12 @@ export async function applyContactUpdate(
   rows: ContactUpdateRow[],
   tagMode: TagUpdateMode,
 ): Promise<{ success: true; updated: number; preview: ContactUpdatePreview } | { error: string }> {
-  const { error: authError, userId } = await requireActionRole(minRole("contacts.import"));
+  const { error: authError, userId, principal } = await requireActionRole(minRole("contacts.import"));
   if (authError) return { error: "Unauthorized" };
   if (!Array.isArray(rows) || rows.length === 0) return { error: "The file has no rows." };
   if (rows.length > 20000) return { error: "That file is too large. Please split it into smaller files." };
 
-  const plan = await planUpdate(rows, tagMode === "replace" ? "replace" : "add");
+  const plan = await planUpdate(principal, rows, tagMode === "replace" ? "replace" : "add");
   if ("error" in plan) return plan;
 
   let updated = 0;
@@ -343,7 +344,7 @@ export async function applyContactUpdate(
           tag_hashes: tags?.tagHashes ?? null,
         };
       });
-      updated += await db.execute(
+      updated += await dbAs(principal).execute(
         `update public.contacts c
             set name = coalesce(r.name, c.name),
                 email = coalesce(r.email, c.email),

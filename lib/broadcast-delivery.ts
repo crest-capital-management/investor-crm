@@ -1,5 +1,5 @@
 // scope: admin-only: broadcast pages need broadcasts.manage.
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 
 /** What WhatsApp reported after a broadcast was accepted for sending. */
 export interface BroadcastDeliveryResults {
@@ -25,7 +25,7 @@ export async function getBroadcastDeliveryResults(
 ): Promise<BroadcastDeliveryResults | null> {
   let recipients: Array<{ name: string | null; wamid: string | null }>;
   try {
-    recipients = await db.query<{ name: string | null; wamid: string | null }>(
+    recipients = await dbSystem.query<{ name: string | null; wamid: string | null }>(
       `select name, wamid
          from broadcast_recipients
         where broadcast_id = $1 and status = 'sent' and wamid is not null
@@ -56,7 +56,7 @@ export async function getBroadcastDeliveryResults(
   for (let i = 0; i < wamids.length; i += CHUNK) {
     let rows: Array<{ wamid: string | null; status: string | null; status_error: string | null }> = [];
     try {
-      rows = await db.query(
+      rows = await dbSystem.query(
         `select wamid, status, status_error
            from whatsapp_messages
           where wamid = any($1::text[])`,

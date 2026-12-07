@@ -25,7 +25,7 @@ import {
 } from "@/components/dashboard-analytics";
 import { TAG_OPTIONS, isInvestorTag } from "@/lib/tags";
 import { SendTestReminderButton } from "@/components/send-test-reminder-button";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -176,12 +176,12 @@ export default async function DashboardPage() {
       allInteractions,
     ] = await Promise.all([
       // Users see the numbers for their own contacts only (lib/access.ts).
-      db.query<ContactItem>(
+      dbAs(principal).query<ContactItem>(
         `select id, name, tags from public.contacts where deleted_at is null and ${contactScope(principal, p1, "id")}`,
         p1,
       ),
       // Only the first 8 of each are shown, so fetch just those.
-      db.query<FollowUpRecord>(
+      dbAs(principal).query<FollowUpRecord>(
         `select id, contact_id, due_date, message, is_done, created_at
          from public.follow_ups
          where is_done = false and deleted_at is null and ${contactScope(principal, p2, "contact_id")}
@@ -189,7 +189,7 @@ export default async function DashboardPage() {
          limit 8`,
         p2,
       ),
-      db.query<InteractionRecord>(
+      dbAs(principal).query<InteractionRecord>(
         `select id, contact_id, type, note, created_at
          from public.interactions
          where deleted_at is null and ${contactScope(principal, p3, "contact_id")}
@@ -197,18 +197,18 @@ export default async function DashboardPage() {
          limit 8`,
         p3,
       ),
-      db.query<{ id: string; created_at: string; is_done: boolean; due_date: string }>(
+      dbAs(principal).query<{ id: string; created_at: string; is_done: boolean; due_date: string }>(
         `select id, created_at, is_done, due_date::text as due_date from public.follow_ups
          where deleted_at is null and created_at >= $1 and ${contactScope(principal, p4, "contact_id")}`,
         p4,
       ),
-      db.query<{ id: string; created_at: string }>(
+      dbAs(principal).query<{ id: string; created_at: string }>(
         `select id, created_at from public.interactions
          where type = 'follow_up' and deleted_at is null and created_at >= $1 and ${contactScope(principal, p5, "contact_id")}`,
         p5,
       ),
       // Only each contact's latest interaction is used, so let the database pick it.
-      db.query<{ contact_id: string; created_at: string }>(
+      dbAs(principal).query<{ contact_id: string; created_at: string }>(
         `select contact_id, max(created_at) as created_at
          from public.interactions
          where deleted_at is null and contact_id is not null and ${contactScope(principal, p6, "contact_id")}
@@ -219,7 +219,7 @@ export default async function DashboardPage() {
 
     const countParams: unknown[] = [todayStr, thirtyDaysAgoIso];
     const countScope = contactScope(principal, countParams, "contact_id");
-    const counts = await db.one<{ pending: number; overdue: number; recent: number }>(
+    const counts = await dbAs(principal).one<{ pending: number; overdue: number; recent: number }>(
       `select
          (select count(*)::int from public.follow_ups
             where is_done = false and deleted_at is null and ${countScope}) as pending,

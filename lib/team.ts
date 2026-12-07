@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { filterVisibleContactIds } from "@/lib/access";
 import type { Principal } from "@/lib/auth";
 import { isUuid } from "@/lib/sql";
@@ -36,7 +36,7 @@ export async function teamMembers(principal: Principal): Promise<TeamMember[]> {
     params.push(principal.id);
     where = "id = $1";
   }
-  return db.query<TeamMember>(
+  return dbSystem.query<TeamMember>(
     `select id, name, email, role, status from public.crm_users where ${where} order by status, ${ROLE_ORDER}, email`,
     params,
   );
@@ -118,7 +118,7 @@ export type MemberStats = TeamMember & {
 export async function getMemberStats(ids: string[], range: DateRange): Promise<MemberStats[]> {
   if (ids.length === 0) return [];
   const logRange = inRange("l.occurred_at", "$2", "$3");
-  return db.query<MemberStats>(
+  return dbSystem.query<MemberStats>(
     `with sent as (
        select m.contact_id, m.created_at, m.status, ${MESSAGE_SENDER} as sender
          from public.whatsapp_messages m
@@ -164,7 +164,7 @@ export type DailyMessages = { day: string; user_id: string; n: number };
 /** WhatsApp messages sent per person per day in the range (for the chart). */
 export async function getDailyMessages(ids: string[], range: DateRange): Promise<DailyMessages[]> {
   if (ids.length === 0) return [];
-  return db.query<DailyMessages>(
+  return dbSystem.query<DailyMessages>(
     `select to_char(m.created_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as day, ${MESSAGE_SENDER} as user_id, count(*)::int as n
        from public.whatsapp_messages m
        ${BROADCAST_SENDER_JOIN}
@@ -180,7 +180,7 @@ export async function getDailyMessages(ids: string[], range: DateRange): Promise
 export async function getHourly(ids: string[], range: DateRange): Promise<number[]> {
   const hours = Array<number>(24).fill(0);
   if (ids.length === 0) return hours;
-  const rows = await db.query<{ hour: number; n: number }>(
+  const rows = await dbSystem.query<{ hour: number; n: number }>(
     `select extract(hour from l.occurred_at at time zone 'Asia/Kolkata')::int as hour, count(*)::int as n
        from public.activity_log l
       where l.actor_id = any($1::uuid[]) and l.outcome = 'success' and l.action not like 'auth.%'
@@ -254,10 +254,10 @@ export async function getFeed(
 ): Promise<{ rows: FeedRow[]; total: number; page: number }> {
   if (filters.memberIds.length === 0) return { rows: [], total: 0, page: 1 };
   const { sql, params } = feedWhere(filters);
-  const total = (await db.one<{ n: number }>(`select count(*)::int as n from public.activity_log l where ${sql}`, params)).n;
+  const total = (await dbSystem.one<{ n: number }>(`select count(*)::int as n from public.activity_log l where ${sql}`, params)).n;
   // A page past the end shows the last page.
   const pageNumber = Math.min(Math.max(1, Math.floor(page.number)), Math.max(1, Math.ceil(total / page.size)));
-  const rows = await db.query<FeedRow>(
+  const rows = await dbSystem.query<FeedRow>(
     `select l.id, l.occurred_at, l.actor_id, a.name as actor_name, a.email as actor_email, l.actor_role,
             l.action, l.entity_type, l.contact_id, l.outcome, l.details, l.ip
        from public.activity_log l
@@ -273,7 +273,7 @@ export async function getFeed(
 /** Section names, for describing "moved to section" entries. */
 export async function sectionNames(): Promise<Map<string, string>> {
   const map = new Map<string, string>();
-  for (const s of await db.query<{ id: string; name: string }>("select id, name from public.contact_sections")) {
+  for (const s of await dbSystem.query<{ id: string; name: string }>("select id, name from public.contact_sections")) {
     map.set(s.id, s.name);
   }
   return map;
@@ -290,7 +290,7 @@ export async function contactInfo(principal: Principal, ids: string[]): Promise<
   const unique = [...new Set(ids)];
   const allowed = principal.role === "user" ? await filterVisibleContactIds(principal, unique) : unique;
   if (allowed.length === 0) return map;
-  const rows = await db.query<{ id: string; name: string | null; deleted_at: string | null }>(
+  const rows = await dbSystem.query<{ id: string; name: string | null; deleted_at: string | null }>(
     "select id, name, deleted_at from public.contacts where id = any($1::uuid[])",
     [allowed],
   );
@@ -320,7 +320,7 @@ export type SecurityCounts = {
 
 /** Super admin only: caller checks the role. */
 export async function getSecurityCounts(range: DateRange): Promise<SecurityCounts> {
-  return db.one<SecurityCounts>(
+  return dbSystem.one<SecurityCounts>(
     `select count(*) filter (where l.action in ('auth.login_failed', 'auth.reauth_failed'))::int as failed_logins,
             count(*) filter (where l.action = 'auth.login_blocked')::int as lockouts,
             count(*) filter (where l.action like 'export.%')::int as exports,
@@ -337,7 +337,7 @@ export async function getSecurityCounts(range: DateRange): Promise<SecurityCount
 }
 
 export async function getSecurityFeed(range: DateRange, limit = 25): Promise<FeedRow[]> {
-  return db.query<FeedRow>(
+  return dbSystem.query<FeedRow>(
     `select l.id, l.occurred_at, l.actor_id, a.name as actor_name, a.email as actor_email, l.actor_role,
             l.action, l.entity_type, l.entity_id, t.email as target_email, l.contact_id, l.outcome, l.details, l.ip
        from public.activity_log l

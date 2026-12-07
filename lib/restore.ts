@@ -1,6 +1,6 @@
 // scope: admin-only: restoring needs backup.manage (super admins).
 import { gunzipSync } from "node:zlib";
-import { db, type Queryable } from "@/lib/db";
+import { db, type Queryable, dbSystem } from "@/lib/db";
 import { decryptBackup, isEncryptedBackup } from "@/lib/backup-encryption";
 import { CRM_TABLES } from "@/lib/crm-tables";
 
@@ -77,7 +77,7 @@ export async function currentCounts(): Promise<Record<string, number | null>> {
   for (const { table } of RESTORE_TABLES) {
     // Table names come from the fixed list above, never from the file.
     counts[table] = existing.has(table)
-      ? (await db.one<{ n: number }>(`select count(*)::int as n from public.${table}`)).n
+      ? (await dbSystem.one<{ n: number }>(`select count(*)::int as n from public.${table}`)).n
       : null;
   }
   return counts;
@@ -111,7 +111,7 @@ export async function replaceAllData(
   options: { dryRun?: boolean; inspect?: (tx: Queryable) => Promise<void> } = {},
 ): Promise<Record<string, number>> {
   try {
-    return await db.tx(async (tx) => {
+    return await dbSystem.tx(async (tx) => {
       const existing = await existingTables(tx);
       const tables = RESTORE_TABLES.filter(({ table, optional }) => {
         if (!existing.has(table)) {

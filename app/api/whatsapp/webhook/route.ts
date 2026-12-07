@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { sendButtonAutoReply } from "@/lib/auto-reply";
 import crypto from "crypto";
-import { db, isUniqueViolation } from "@/lib/db";
+import { isUniqueViolation, dbSystem } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { phoneHash, phoneMatch } from "@/lib/pii";
 import { safeEqual } from "@/lib/secure-compare";
@@ -466,7 +466,7 @@ async function processSingleMessage({
   if (phone && String(phone).replace(/\D/g, "")) {
     try {
       const params: unknown[] = [];
-      const contact = await db.maybeOne<{ id: string }>(
+      const contact = await dbSystem.maybeOne<{ id: string }>(
         `select id from contacts where deleted_at is null and ${phoneMatch("", params, String(phone))} limit 1`,
         params,
       );
@@ -481,13 +481,13 @@ async function processSingleMessage({
   // content; the text and media address are encrypted, so they are compared here after reading.
   try {
     if (messageId) {
-      const sameId = await db.maybeOne<{ id: string }>(
+      const sameId = await dbSystem.maybeOne<{ id: string }>(
         "select id from whatsapp_messages where wamid = $1 limit 1",
         [messageId],
       );
       if (sameId) return; // already saved
     } else {
-      const sameMoment = await db.query<{ message_text: string | null; media_url: string | null }>(
+      const sameMoment = await dbSystem.query<{ message_text: string | null; media_url: string | null }>(
         `select message_text, media_url from whatsapp_messages
           where direction = $1 and sent_at = $2::timestamptz and deleted_at is null
             and contact_id is not distinct from $3::uuid
@@ -520,7 +520,7 @@ async function processSingleMessage({
   // Column names come from the fixed row object above, never from user input.
   const columns = Object.keys(row) as Array<keyof typeof row>;
   try {
-    await db.execute(
+    await dbSystem.execute(
       `insert into whatsapp_messages (${columns.join(", ")}) values (${columns.map((_, i) => `$${i + 1}`).join(", ")})`,
       columns.map((column) => row[column]),
     );

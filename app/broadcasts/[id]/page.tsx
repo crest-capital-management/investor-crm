@@ -5,7 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { isUuid } from "@/lib/validate";
-import { db } from "@/lib/db";
+import { db, dbSystem } from "@/lib/db";
 import { mediaStoragePathFromUrl } from "@/lib/storage";
 import { loadBroadcastContactChoices } from "@/lib/sections";
 import { BroadcastEditor } from "@/components/broadcast-editor";
@@ -40,7 +40,7 @@ export default async function BroadcastDetailPage({ params }: PageProps) {
     db
       .maybeOne<BroadcastData>("select * from broadcasts where id = $1 and deleted_at is null", [id])
       .catch(() => null),
-    db.query<GroupOption>("select id, name from groups order by name asc").catch(() => []),
+    dbSystem.query<GroupOption>("select id, name from groups order by name asc").catch(() => []),
     loadBroadcastContactChoices(),
     db
       .query<TemplateOption>(

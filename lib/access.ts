@@ -1,5 +1,5 @@
 import type { Principal } from "@/lib/auth";
-import { db, type Queryable } from "@/lib/db";
+import { db, type Queryable, dbAs } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 
 /**
@@ -43,7 +43,7 @@ export async function canSeeContact(principal: Principal, contactId: string, q: 
 /** The ids, out of `ids`, that the person may see (bulk actions, AI helpers). */
 export async function filterVisibleContactIds(principal: Principal, ids: string[]): Promise<string[]> {
   if (seesAllContacts(principal) || ids.length === 0) return ids;
-  const rows = await db.query<{ id: string }>(
+  const rows = await dbAs(principal).query<{ id: string }>(
     "select v as id from public.visible_contact_ids($1::uuid) v where v = any($2::uuid[])",
     [principal.id, ids],
   );

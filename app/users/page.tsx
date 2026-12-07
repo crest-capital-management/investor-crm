@@ -6,7 +6,7 @@ import { AddUserDialog } from "@/components/users/add-user-dialog";
 import { UserActionsMenu } from "@/components/users/user-actions-menu";
 import { VisibleContactsCount, VisibleCountsProvider } from "@/components/users/visible-counts";
 import { requireRole } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { can, minRole } from "@/lib/permissions";
 import { isRole, ROLE_LABELS, type Role } from "@/lib/roles";
 
@@ -71,7 +71,7 @@ export default async function UsersPage() {
 
   let rows: UserRow[];
   try {
-    rows = await db.query<UserRow>(
+    rows = await dbAs(principal).query<UserRow>(
       `select u.id, u.email, u.name, u.role, u.status, u.must_change_password, u.last_login_at,
               (select max(l.occurred_at) from public.activity_log l where l.actor_id = u.id) as last_active_at,
               (select count(*)::int from public.whatsapp_messages m

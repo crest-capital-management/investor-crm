@@ -1,5 +1,5 @@
 // scope: system: attaches messages from a number to the contact just saved with that number.
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { phoneHash } from "@/lib/pii";
 import { normalizeToLocalPhone } from "@/lib/whatsapp";
 
@@ -23,7 +23,7 @@ export async function linkUnmatchedMessages(
     // (by hash; messages saved before their hash was filled in, by the plain number).
     for (let i = 0; i < entries.length; i += 200) {
       const batch = entries.slice(i, i + 200);
-      await db.execute(
+      await dbSystem.execute(
         `update whatsapp_messages m
             set contact_id = x.id
            from unnest($1::text[], $2::text[], $3::uuid[]) as x(phone, phone_hash, id)

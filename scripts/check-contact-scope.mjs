@@ -32,16 +32,30 @@ function* files(dir) {
   }
 }
 
+// Row-level security (migration 010): a file that reads contact tables must say who is
+// asking, with dbAs(principal) or dbSystem from lib/db.ts. The plain `db` helpers send no
+// identity, so the database (as crm_app) would answer with no rows.
+const PLAIN_DB = /\bdb\.(?:query|one|maybeOne|execute|tx)\b/;
+const RLS_TABLES = /\b(?:from|join|update|into)\s+(?:public\.)?(?:contacts|interactions|follow_ups|whatsapp_messages|portfolio_updates|contact_groups|groups|contact_reads|user_access_grants)\b/i;
+const plainDb = [];
 const problems = [];
 for (const dir of ["app", "lib"]) {
   for (const file of files(path.join(root, dir))) {
     const rel = path.relative(root, file).replace(/\\/g, "/");
     if (SKIP.has(rel)) continue;
     const text = fs.readFileSync(file, "utf8");
+    if (RLS_TABLES.test(text) && PLAIN_DB.test(text)) plainDb.push(rel);
     if (!TABLES.test(text)) continue;
     if (HELPERS.test(text) || MARKER.test(text)) continue;
     problems.push(rel);
   }
+}
+
+if (plainDb.length) {
+  console.error("These files read contact tables with the plain `db` (no person set, so row-level security returns nothing):");
+  for (const rel of plainDb) console.error(`  ${rel}`);
+  console.error("\nUse dbAs(principal) or dbSystem from lib/db.ts.");
+  process.exit(1);
 }
 
 if (problems.length) {

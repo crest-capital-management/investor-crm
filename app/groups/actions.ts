@@ -4,9 +4,9 @@
 import { revalidatePath } from "next/cache";
 
 import { logActivitySafe } from "@/lib/activity";
-import { requireActionRole } from "@/lib/auth";
+import { requireActionRole, type Principal } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
-import { db } from "@/lib/db";
+import { dbAs, dbSystem } from "@/lib/db";
 import {
   normalizeGroupMembers,
   type GroupContactRelation,
@@ -24,7 +24,7 @@ function validateName(value: string) {
 
 async function hasDuplicateName(name: string, excludeId?: string) {
   try {
-    const row = await db.maybeOne<{ id: string }>(
+    const row = await dbSystem.maybeOne<{ id: string }>(
       `select id from public.groups
        where name ilike $1 and ($2::uuid is null or id <> $2::uuid)
        limit 1`,
@@ -38,9 +38,9 @@ async function hasDuplicateName(name: string, excludeId?: string) {
 
 const EMPTY_GROUP_ERROR = "A group must have at least one member.";
 
-async function countActiveMembers(groupId: string) {
+async function countActiveMembers(principal: Principal, groupId: string) {
   try {
-    const row = await db.one<{ count: number }>(
+    const row = await dbAs(principal).one<{ count: number }>(
       `select count(*)::int as count
        from public.contact_groups cg
        join public.contacts c on c.id = cg.contact_id
@@ -53,8 +53,8 @@ async function countActiveMembers(groupId: string) {
   }
 }
 
-async function groupExists(groupId: string) {
-  const row = await db.maybeOne<{ id: string }>(`select id from public.groups where id = $1`, [groupId]);
+async function groupExists(principal: Principal, groupId: string) {
+  const row = await dbAs(principal).maybeOne<{ id: string }>(`select id from public.groups where id = $1`, [groupId]);
   return Boolean(row);
 }
 
@@ -81,7 +81,7 @@ export async function addGroup(name: string, contactIds: string[]) {
   // Check the contacts exist before creating anything, so a stale selection
   // never leaves a half-made group behind.
   try {
-    const found = await db.query<{ id: string }>(
+    const found = await dbAs(principal).query<{ id: string }>(
       `select id from public.contacts where deleted_at is null and id = any($1::uuid[])`,
       [normalizedContactIds],
     );
@@ -95,7 +95,7 @@ export async function addGroup(name: string, contactIds: string[]) {
   // The group and its members are saved together, so an empty or partial group is never left behind.
   let groupId: string;
   try {
-    groupId = await db.tx(async (tx) => {
+    groupId = await dbAs(principal).tx(async (tx) => {
       const group = await tx.one<{ id: string }>(
         `insert into public.groups (name, created_by) values ($1, $2) returning id`,
         [trimmedName, principal.id],
@@ -131,7 +131,7 @@ export async function updateGroup(id: string, formData: FormData) {
   if (duplicateCheck.duplicate) return { error: "A group with this name already exists." };
 
   try {
-    await db.execute(`update public.groups set name = $1 where id = $2`, [name, id]);
+    await dbAs(principal).execute(`update public.groups set name = $1 where id = $2`, [name, id]);
   } catch {
     return { error: "The group could not be updated." };
   }
@@ -148,7 +148,7 @@ export async function deleteGroup(id: string) {
   if (hasInvalidId(id)) return { error: INVALID_ID_ERROR };
 
   try {
-    await db.tx(async (tx) => {
+    await dbAs(principal).tx(async (tx) => {
       await tx.execute(`delete from public.contact_groups where group_id = $1`, [id]);
       await tx.execute(`delete from public.groups where id = $1`, [id]);
     });
@@ -173,8 +173,8 @@ export async function removeContactFromGroup(groupId: string, contactId: string)
 
   try {
     const [group, contact] = await Promise.all([
-      db.maybeOne<{ id: string }>(`select id from public.groups where id = $1`, [groupId]),
-      db.maybeOne<{ id: string }>(`select id from public.contacts where id = $1`, [contactId]),
+      dbAs(principal).maybeOne<{ id: string }>(`select id from public.groups where id = $1`, [groupId]),
+      dbAs(principal).maybeOne<{ id: string }>(`select id from public.contacts where id = $1`, [contactId]),
     ]);
     if (!group || !contact) return { error: "The group membership could not be found." };
   } catch {
@@ -182,7 +182,7 @@ export async function removeContactFromGroup(groupId: string, contactId: string)
   }
 
   try {
-    const membership = await db.maybeOne<{ contact_id: string }>(
+    const membership = await dbAs(principal).maybeOne<{ contact_id: string }>(
       `select contact_id from public.contact_groups where group_id = $1 and contact_id = $2`,
       [groupId, contactId],
     );
@@ -191,7 +191,7 @@ export async function removeContactFromGroup(groupId: string, contactId: string)
     return { error: "The group membership could not be checked." };
   }
 
-  const members = await countActiveMembers(groupId);
+  const members = await countActiveMembers(principal, groupId);
   if (members.error) return { error: "The group members could not be counted." };
   if (members.count <= 1) {
     return {
@@ -200,7 +200,7 @@ export async function removeContactFromGroup(groupId: string, contactId: string)
   }
 
   try {
-    await db.execute(
+    await dbAs(principal).execute(
       `delete from public.contact_groups where group_id = $1 and contact_id = $2`,
       [groupId, contactId],
     );
@@ -227,13 +227,13 @@ export async function removeContactsFromGroup(groupId: string, contactIds: strin
   if (!normalizedContactIds.length) return { error: "No contacts were selected." };
 
   try {
-    if (!(await groupExists(groupId))) return { error: "The group could not be found." };
+    if (!(await groupExists(principal, groupId))) return { error: "The group could not be found." };
   } catch {
     return { error: "The group could not be found." };
   }
 
   try {
-    const contacts = await db.query<{ id: string }>(
+    const contacts = await dbAs(principal).query<{ id: string }>(
       `select id from public.contacts where id = any($1::uuid[])`,
       [normalizedContactIds],
     );
@@ -246,7 +246,7 @@ export async function removeContactsFromGroup(groupId: string, contactIds: strin
 
   let memberIds: string[];
   try {
-    const memberships = await db.query<{ contact_id: string }>(
+    const memberships = await dbAs(principal).query<{ contact_id: string }>(
       `select contact_id from public.contact_groups
        where group_id = $1 and contact_id = any($2::uuid[])`,
       [groupId, normalizedContactIds],
@@ -257,7 +257,7 @@ export async function removeContactsFromGroup(groupId: string, contactIds: strin
   }
   if (!memberIds.length) return { error: "The selected contacts are not in this group." };
 
-  const members = await countActiveMembers(groupId);
+  const members = await countActiveMembers(principal, groupId);
   if (members.error) return { error: "The group members could not be counted." };
   if (members.count - memberIds.length < 1) {
     return {
@@ -266,7 +266,7 @@ export async function removeContactsFromGroup(groupId: string, contactIds: strin
   }
 
   try {
-    await db.execute(
+    await dbAs(principal).execute(
       `delete from public.contact_groups where group_id = $1 and contact_id = any($2::uuid[])`,
       [groupId, memberIds],
     );
@@ -294,7 +294,7 @@ export async function deleteGroups(ids: string[]) {
   }
 
   try {
-    const existingGroups = await db.query<{ id: string }>(
+    const existingGroups = await dbAs(principal).query<{ id: string }>(
       `select id from public.groups where id = any($1::uuid[])`,
       [groupIds],
     );
@@ -306,7 +306,7 @@ export async function deleteGroups(ids: string[]) {
   }
 
   try {
-    await db.tx(async (tx) => {
+    await dbAs(principal).tx(async (tx) => {
       await tx.execute(`delete from public.contact_groups where group_id = any($1::uuid[])`, [groupIds]);
       await tx.execute(`delete from public.groups where id = any($1::uuid[])`, [groupIds]);
     });
@@ -327,21 +327,21 @@ export type GroupContactOption = {
 };
 
 export async function getGroupContactOptions(groupId: string, search = "") {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(groupId)) return { error: INVALID_ID_ERROR };
 
   if (!groupId.trim()) return { error: "The group could not be found." };
 
   try {
-    if (!(await groupExists(groupId))) return { error: "The group could not be found." };
+    if (!(await groupExists(principal, groupId))) return { error: "The group could not be found." };
   } catch {
     return { error: "The group could not be found." };
   }
 
   let memberships: { contact_id: string }[];
   try {
-    memberships = await db.query<{ contact_id: string }>(
+    memberships = await dbAs(principal).query<{ contact_id: string }>(
       `select contact_id from public.contact_groups where group_id = $1`,
       [groupId],
     );
@@ -355,7 +355,7 @@ export async function getGroupContactOptions(groupId: string, search = "") {
   let contacts: GroupContactOption[];
   try {
     contacts = sortByName(
-      (await db.query<GroupContactOption>("select id, name, phone from public.contacts where deleted_at is null")).filter(
+      (await dbAs(principal).query<GroupContactOption>("select id, name, phone from public.contacts where deleted_at is null")).filter(
         (contact) => matchesSearch([contact.name, contact.phone], trimmedSearch),
       ),
     );
@@ -377,7 +377,7 @@ const NEW_GROUP_CONTACT_LIMIT = 100;
  * than loading every contact, which keeps the sheet fast with thousands of rows.
  */
 export async function searchContactsForNewGroup(search = "") {
-  const { error: authError } = await requireActionRole(minRole("groups.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("groups.manage"));
   if (authError) return { error: "Unauthorized" };
 
   const trimmedSearch = search.trim();
@@ -386,7 +386,7 @@ export async function searchContactsForNewGroup(search = "") {
   let rows: GroupContactOption[];
   try {
     rows = sortByName(
-      (await db.query<GroupContactOption>("select id, name, phone from public.contacts where deleted_at is null")).filter(
+      (await dbAs(principal).query<GroupContactOption>("select id, name, phone from public.contacts where deleted_at is null")).filter(
         (contact) => matchesSearch([contact.name, contact.phone], trimmedSearch),
       ),
     ).slice(0, NEW_GROUP_CONTACT_LIMIT + 1);
@@ -413,13 +413,13 @@ export async function addContactsToGroup(groupId: string, contactIds: string[]) 
   if (!normalizedContactIds.length) return { error: "No contacts were selected." };
 
   try {
-    if (!(await groupExists(groupId))) return { error: "The group could not be found." };
+    if (!(await groupExists(principal, groupId))) return { error: "The group could not be found." };
   } catch {
     return { error: "The group could not be found." };
   }
 
   try {
-    const contacts = await db.query<{ id: string }>(
+    const contacts = await dbAs(principal).query<{ id: string }>(
       `select id from public.contacts where id = any($1::uuid[])`,
       [normalizedContactIds],
     );
@@ -432,7 +432,7 @@ export async function addContactsToGroup(groupId: string, contactIds: string[]) 
 
   let existingIds: Set<string>;
   try {
-    const existingMemberships = await db.query<{ contact_id: string }>(
+    const existingMemberships = await dbAs(principal).query<{ contact_id: string }>(
       `select contact_id from public.contact_groups
        where group_id = $1 and contact_id = any($2::uuid[])`,
       [groupId, normalizedContactIds],
@@ -446,7 +446,7 @@ export async function addContactsToGroup(groupId: string, contactIds: string[]) 
 
   if (newContactIds.length) {
     try {
-      await db.execute(
+      await dbAs(principal).execute(
         `insert into public.contact_groups (contact_id, group_id)
          select unnest($1::uuid[]), $2::uuid
          on conflict do nothing`,
@@ -459,7 +459,7 @@ export async function addContactsToGroup(groupId: string, contactIds: string[]) 
 
   let relations: GroupContactRelation[];
   try {
-    const updatedGroup = await db.maybeOne<{ contact_groups: GroupContactRelation[] }>(
+    const updatedGroup = await dbAs(principal).maybeOne<{ contact_groups: GroupContactRelation[] }>(
       `select coalesce((
          select json_agg(json_build_object(
            'contact_id', cg.contact_id,

@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { logActivitySafe } from "@/lib/activity";
 import { requireActionRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
-import { db, isUniqueViolation } from "@/lib/db";
+import { isUniqueViolation, dbAs } from "@/lib/db";
 import { isUuid } from "@/lib/validate";
 
 const MAX_NAME_LENGTH = 40;
@@ -40,7 +40,7 @@ export async function createSection(name: string): Promise<Result> {
   if (typeof clean !== "string") return clean;
 
   try {
-    await db.execute(
+    await dbAs(principal).execute(
       `insert into public.contact_sections (name, sort_order, created_by)
        select $1, coalesce(max(sort_order), 0) + 1, $2 from public.contact_sections`,
       [clean, principal.id],
@@ -61,7 +61,7 @@ export async function renameSection(id: string, name: string): Promise<Result> {
   if (typeof clean !== "string") return clean;
 
   try {
-    const changed = await db.execute("update public.contact_sections set name = $2 where id = $1", [id, clean]);
+    const changed = await dbAs(principal).execute("update public.contact_sections set name = $2 where id = $1", [id, clean]);
     if (changed === 0) return { error: "That section no longer exists." };
   } catch (err) {
     return failure(err, "The section could not be renamed.");
@@ -78,7 +78,7 @@ export async function deleteSection(id: string): Promise<Result> {
   if (!isUuid(id)) return { error: "Unknown section." };
 
   try {
-    const result = await db.tx(async (tx) => {
+    const result = await dbAs(principal).tx(async (tx) => {
       const { count } = await tx.one<{ count: number }>(
         "select count(*)::int as count from public.contacts where section_id = $1 and deleted_at is null",
         [id],
@@ -105,7 +105,7 @@ export async function moveContactsToSection(
   contactIds: string[],
   sectionId: string | null,
 ): Promise<{ success: true; updated: number } | { error: string }> {
-  const { error: authError, userId } = await requireActionRole(minRole("contacts.bulk_edit"));
+  const { error: authError, userId, principal } = await requireActionRole(minRole("contacts.bulk_edit"));
   if (authError) return { error: "Unauthorized" };
   if (sectionId !== null && !isUuid(sectionId)) return { error: "Unknown section." };
 
@@ -116,10 +116,10 @@ export async function moveContactsToSection(
   let updated: number;
   try {
     if (sectionId) {
-      const exists = await db.maybeOne("select 1 from public.contact_sections where id = $1", [sectionId]);
+      const exists = await dbAs(principal).maybeOne("select 1 from public.contact_sections where id = $1", [sectionId]);
       if (!exists) return { error: "That section no longer exists." };
     }
-    updated = await db.execute(
+    updated = await dbAs(principal).execute(
       "update public.contacts set section_id = $2 where id = any($1::uuid[]) and deleted_at is null",
       [ids, sectionId],
     );

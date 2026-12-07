@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
-import { db } from "@/lib/db";
+import { db, dbSystem } from "@/lib/db";
 import { loadBroadcastContactChoices } from "@/lib/sections";
 import { BroadcastEditor } from "@/components/broadcast-editor";
 import type {
@@ -20,7 +20,7 @@ export default async function NewBroadcastPage() {
 
   // A failed lookup leaves that picker empty, as before.
   const [groups, contactChoices, templates] = await Promise.all([
-    db.query<GroupOption>("select id, name from groups order by name asc").catch(() => []),
+    dbSystem.query<GroupOption>("select id, name from groups order by name asc").catch(() => []),
     loadBroadcastContactChoices(),
     db
       .query<TemplateOption>(
