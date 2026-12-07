@@ -25,7 +25,10 @@ import {
 } from "@/components/dashboard-analytics";
 import { TAG_OPTIONS, isInvestorTag } from "@/lib/tags";
 import { SendTestReminderButton } from "@/components/send-test-reminder-button";
+import { DashboardSectionTabs } from "@/components/dashboard-section-tabs";
 import { dbAs } from "@/lib/db";
+import { loadSectionsInfo } from "@/lib/sections";
+import { ALL_SECTIONS, inSection, parseSectionParam, type SectionsInfo } from "@/lib/section-filter";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -35,6 +38,7 @@ type ContactItem = {
   id: string;
   name: string;
   tags?: string[] | null;
+  section_id?: string | null;
 };
 
 type FollowUpRecord = {
@@ -138,8 +142,13 @@ function formatBannerDate(d: Date): string {
   return `${weekday}, ${month} ${day}`;
 }
 
-export default async function DashboardPage() {
+interface PageProps {
+  searchParams: Promise<{ section?: string }>;
+}
+
+export default async function DashboardPage({ searchParams }: PageProps) {
   const { user, principal } = await requireAuth();
+  const sectionParam = (await searchParams).section;
   const now = new Date();
   const displayName = getUserDisplayName(user);
   const greeting = getGreeting(displayName, now);
@@ -157,8 +166,10 @@ export default async function DashboardPage() {
   let contacts: ContactItem[] = [];
   let pendingFollowUps: FollowUpRecord[] = [];
   let interactions: InteractionRecord[] = [];
-  let createdTrend: Array<{ id: string; created_at: string; is_done: boolean; due_date: string }> = [];
-  let completedTrend: Array<{ id: string; created_at: string }> = [];
+  let createdTrend: Array<{ id: string; contact_id: string; created_at: string; is_done: boolean; due_date: string }> = [];
+  let completedTrend: Array<{ id: string; contact_id: string; created_at: string }> = [];
+  // Section tabs for the charts (Contacts list sections); null if they cannot be loaded.
+  let sectionsInfo: SectionsInfo | null = null;
   let allInteractions: Array<{ contact_id: string; created_at: string }> = [];
   let pendingCount = 0;
   let overdueCount = 0;
@@ -166,6 +177,8 @@ export default async function DashboardPage() {
   let dashboardError: string | null = null;
 
   try {
+    // Loaded alongside the queries below; the charts still draw for "All" without it.
+    const sectionsPromise = loadSectionsInfo(principal).catch(() => null);
     const [p1, p2, p3, p4, p5, p6]: unknown[][] = [[], [], [], [eightWeeksAgoIso], [eightWeeksAgoIso], []];
     [
       contacts,
@@ -177,7 +190,7 @@ export default async function DashboardPage() {
     ] = await Promise.all([
       // Users see the numbers for their own contacts only (lib/access.ts).
       dbAs(principal).query<ContactItem>(
-        `select id, name, tags from public.contacts where deleted_at is null and ${contactScope(principal, p1, "id")}`,
+        `select id, name, tags, section_id from public.contacts where deleted_at is null and ${contactScope(principal, p1, "id")}`,
         p1,
       ),
       // Only the first 8 of each are shown, so fetch just those.
@@ -197,13 +210,13 @@ export default async function DashboardPage() {
          limit 8`,
         p3,
       ),
-      dbAs(principal).query<{ id: string; created_at: string; is_done: boolean; due_date: string }>(
-        `select id, created_at, is_done, due_date::text as due_date from public.follow_ups
+      dbAs(principal).query<{ id: string; contact_id: string; created_at: string; is_done: boolean; due_date: string }>(
+        `select id, contact_id, created_at, is_done, due_date::text as due_date from public.follow_ups
          where deleted_at is null and created_at >= $1 and ${contactScope(principal, p4, "contact_id")}`,
         p4,
       ),
-      dbAs(principal).query<{ id: string; created_at: string }>(
-        `select id, created_at from public.interactions
+      dbAs(principal).query<{ id: string; contact_id: string; created_at: string }>(
+        `select id, contact_id, created_at from public.interactions
          where type = 'follow_up' and deleted_at is null and created_at >= $1 and ${contactScope(principal, p5, "contact_id")}`,
         p5,
       ),
@@ -230,6 +243,7 @@ export default async function DashboardPage() {
       countParams,
     );
 
+    sectionsInfo = await sectionsPromise;
     pendingCount = counts.pending;
     overdueCount = counts.overdue;
     recentInteractionsCount = counts.recent;
@@ -321,8 +335,16 @@ export default async function DashboardPage() {
   // Latest interactions (next 8)
   const latestInteractions = interactions.slice(0, 8);
 
+  // --- Analytics: the section tab (Girish, Nixon, …) narrows the three charts only ---
+  const section = parseSectionParam(sectionParam, sectionsInfo);
+  const chartContacts =
+    section === ALL_SECTIONS ? contacts : contacts.filter((contact) => inSection(contact, section));
+  const chartContactIds = new Set(chartContacts.map((contact) => contact.id));
+  const inChart = (contactId: string) => section === ALL_SECTIONS || chartContactIds.has(contactId);
+
   // --- Analytics: Widget 1: Follow-up Completion Trend ---
   for (const item of createdTrend) {
+    if (!inChart(item.contact_id)) continue;
     const time = new Date(item.created_at).getTime();
     for (const b of weekBuckets) {
       if (time >= b.start.getTime() && time < b.end.getTime()) {
@@ -334,6 +356,7 @@ export default async function DashboardPage() {
   }
 
   for (const item of completedTrend) {
+    if (!inChart(item.contact_id)) continue;
     const time = new Date(item.created_at).getTime();
     for (const b of weekBuckets) {
       if (time >= b.start.getTime() && time < b.end.getTime()) {
@@ -356,7 +379,7 @@ export default async function DashboardPage() {
     TAG_OPTIONS.map((tag) => [tag, 0])
   );
 
-  for (const contact of contacts) {
+  for (const contact of chartContacts) {
     if (Array.isArray(contact.tags)) {
       for (const tag of contact.tags) {
         if (typeof tag === "string") {
@@ -387,7 +410,7 @@ export default async function DashboardPage() {
     }
   }
 
-  const quietInvestors: QuietInvestorItem[] = contacts
+  const quietInvestors: QuietInvestorItem[] = chartContacts
     .filter((contact) =>
       Boolean(
         Array.isArray(contact.tags) &&
@@ -678,6 +701,11 @@ export default async function DashboardPage() {
           <p className="text-xs text-muted-foreground">
             Follow-up completion trends, contact tag segmentation, and investor engagement health.
           </p>
+          {sectionsInfo && sectionsInfo.sections.length > 0 && (
+            <div className="mt-2">
+              <DashboardSectionTabs info={sectionsInfo} value={section} />
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-3">
