@@ -653,7 +653,13 @@ export function BroadcastEditor({
               <div className="text-sm text-muted-foreground">
                 Sent at:{" "}
                 <span className="font-medium text-foreground">
-                  {existingBroadcast?.sent_at ? new Date(existingBroadcast.sent_at).toLocaleString() : "Unknown"}
+                  {existingBroadcast?.sent_at
+                    ? new Date(existingBroadcast.sent_at).toLocaleString("en-IN", {
+                        timeZone: "Asia/Kolkata",
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })
+                    : "Unknown"}
                 </span>
               </div>
             ) : (
