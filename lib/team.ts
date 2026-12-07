@@ -301,7 +301,7 @@ export async function contactInfo(principal: Principal, ids: string[]): Promise<
 // ----------------------------------------------------------- security panel
 
 export const SECURITY_ACTIONS_SQL = `(
-  l.action in ('auth.login_failed', 'auth.login_blocked', 'auth.reauth_failed', 'contact.delete', 'contact.import', 'settings.update')
+  l.action in ('auth.login_failed', 'auth.login_blocked', 'auth.reauth_failed', 'security.rate_limited', 'contact.delete', 'contact.import', 'settings.update')
   or l.action like 'export.%' or l.action like 'backup.%' or l.action like 'access.%' or l.action like 'user.%'
   or l.action like 'contact.bulk_%'
   or (l.action = 'auth.login' and (extract(hour from l.occurred_at at time zone 'Asia/Kolkata') < 6

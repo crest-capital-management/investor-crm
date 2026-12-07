@@ -1,22 +1,20 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 
 import { InvestorTrackingTable, type InvestorTrackingRow } from "@/components/investor-tracking-table";
 import { PaginationControls } from "@/components/pagination-controls";
 import { SectionTabs } from "@/components/section-tabs";
-import { ALL_SECTIONS, inSection, type SectionsInfo } from "@/lib/section-filter";
+import { ALL_SECTIONS, type SectionsInfo } from "@/lib/section-filter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { buildSearchIndex, searchContacts } from "@/lib/contact-search";
-import { getPageRange, getTotalPages, PAGE_SIZE } from "@/lib/pagination";
-import { useAllRows } from "@/lib/use-all-rows";
+import { PAGE_SIZE } from "@/lib/pagination";
+import { useServerList } from "@/lib/use-server-list";
 
 /**
- * The Investors list: search box, table and paging. Once all investors are
- * loaded, search and paging run in the browser and update on every keystroke;
- * until then (or if loading fails) the server's page is shown.
+ * The Investors list: search box, table and paging. The server searches and
+ * pages (the browser only ever has the page on screen): each change updates
+ * the address and the server sends that page.
  */
 export function InvestorsExplorer({
   sectionsInfo,
@@ -29,6 +27,7 @@ export function InvestorsExplorer({
 }: {
   /** Null before the sections database change is applied (no tabs then). */
   sectionsInfo: SectionsInfo | null;
+  /** The filters and page the server used for `serverRows`. */
   initialSection: string;
   serverRows: InvestorTrackingRow[];
   serverTotal: number;
@@ -36,77 +35,19 @@ export function InvestorsExplorer({
   initialSearch: string;
   initialPage: number;
 }) {
-  const [search, setSearch] = useState(initialSearch);
-  const [section, setSection] = useState(initialSection);
-  const [page, setPage] = useState(initialPage);
-  const deferredSearch = useDeferredValue(search);
-
-  const allRows = useAllRows<InvestorTrackingRow>("/api/investors/index", "investors", serverRows);
-  const serverIndex = useMemo(() => buildSearchIndex(serverRows), [serverRows]);
-  const fullIndex = useMemo(() => (allRows ? buildSearchIndex(allRows) : null), [allRows]);
-  const sectionIndex = useMemo(
-    () => (fullIndex ? fullIndex.filter((entry) => inSection(entry.contact, section)) : null),
-    [fullIndex, section],
+  const { values, set, isPending } = useServerList(
+    { search: initialSearch, section: initialSection, page: String(initialPage) },
+    { search: "", section: ALL_SECTIONS, page: "1" },
   );
-
-  const view = useMemo(() => {
-    const trimmed = deferredSearch.trim();
-    if (sectionIndex) {
-      const matches = searchContacts(sectionIndex, trimmed, [], "name");
-      const totalPages = getTotalPages(matches.length);
-      const currentPage = Math.min(page, totalPages);
-      const { from, to } = getPageRange(currentPage);
-      return { rows: matches.slice(from, to + 1), total: matches.length, page: currentPage };
-    }
-    // Not loaded yet: filter the page the server sent.
-    if (!trimmed && section === initialSection) return { rows: serverRows, total: serverTotal, page: initialPage };
-    const matches = searchContacts(serverIndex, trimmed, [], "name").filter((row) => inSection(row, section));
-    return { rows: matches, total: matches.length, page: 1 };
-  }, [deferredSearch, section, page, sectionIndex, serverRows, serverIndex, serverTotal, initialPage, initialSection]);
-
-  // Keep the address bar in step without a server round trip.
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (section !== ALL_SECTIONS) params.set("section", section);
-    if (deferredSearch.trim()) params.set("search", deferredSearch.trim());
-    if (view.page > 1) params.set("page", String(view.page));
-    const query = params.toString();
-    window.history.replaceState(window.history.state, "", query ? `?${query}` : window.location.pathname);
-  }, [deferredSearch, section, view.page]);
-
-  // The tab counts follow the loaded list, else the server's.
-  const tabsInfo = useMemo(() => {
-    if (!sectionsInfo || !allRows) return sectionsInfo;
-    const counts = new Map<string, number>();
-    let none = 0;
-    for (const row of allRows) {
-      if (row.section_id) counts.set(row.section_id, (counts.get(row.section_id) ?? 0) + 1);
-      else none += 1;
-    }
-    return {
-      sections: sectionsInfo.sections.map((s) => ({ ...s, count: counts.get(s.id) ?? 0 })),
-      total: allRows.length,
-      noSection: none,
-    };
-  }, [sectionsInfo, allRows]);
-
-  function handleSearchChange(value: string) {
-    setSearch(value);
-    setPage(1);
-  }
-
-  function handleSectionChange(next: string) {
-    setSection(next);
-    setPage(1);
-  }
+  const search = values.search;
 
   return (
     <>
-      {tabsInfo && <SectionTabs info={tabsInfo} value={section} onChange={handleSectionChange} />}
+      {sectionsInfo && <SectionTabs info={sectionsInfo} value={values.section} onChange={(next) => set("section", next)} />}
       <div className="relative mt-3 max-w-md">
         <Input
           value={search}
-          onChange={(event) => handleSearchChange(event.target.value)}
+          onChange={(event) => set("search", event.target.value)}
           placeholder="Search by name, phone, or email..."
           aria-label="Search by name, phone, or email"
           className="h-10 pr-9"
@@ -116,7 +57,7 @@ export function InvestorsExplorer({
             type="button"
             variant="ghost"
             size="icon-xs"
-            onClick={() => handleSearchChange("")}
+            onClick={() => set("search", "")}
             aria-label="Clear search"
             className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
           >
@@ -125,14 +66,18 @@ export function InvestorsExplorer({
         )}
       </div>
 
-      <div className="mt-3 flex min-h-0 flex-1 flex-col">
-        <InvestorTrackingTable key={`${view.page}-${view.total}`} investors={view.rows} unreadCounts={unreadCounts} />
+      <div
+        className="mt-3 flex min-h-0 flex-1 flex-col transition-opacity data-pending:opacity-60"
+        data-pending={isPending ? "" : undefined}
+        aria-busy={isPending}
+      >
+        <InvestorTrackingTable key={`${initialSearch}-${initialSection}-${initialPage}`} investors={serverRows} unreadCounts={unreadCounts} />
         <PaginationControls
-          page={view.page}
-          totalCount={view.total}
+          page={initialPage}
+          totalCount={serverTotal}
           pageSize={PAGE_SIZE}
           itemLabel="investors"
-          onPageChange={setPage}
+          onPageChange={(next) => set("page", String(next))}
         />
       </div>
     </>

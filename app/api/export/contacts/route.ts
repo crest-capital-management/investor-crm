@@ -9,6 +9,7 @@ import { getPrincipalWithRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { csvCell } from "@/lib/csv";
 import { CONTACT_GROUPS_COLUMN } from "@/lib/contact-queries";
+import { takeLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -136,6 +137,8 @@ async function respond(userId: string, ids: string[] | null, format: "csv" | "xl
 export async function GET() {
   const userId = (await getPrincipalWithRole(minRole("contacts.export")))?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limited = await takeLimit("export", userId);
+  if (limited) return tooManyRequests(limited);
   return respond(userId, null, "csv", "");
 }
 
@@ -147,6 +150,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const userId = (await getPrincipalWithRole(minRole("contacts.export")))?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limited = await takeLimit("export", userId);
+  if (limited) return tooManyRequests(limited);
 
   let body: { ids?: unknown; format?: unknown; label?: unknown };
   try {

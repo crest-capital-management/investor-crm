@@ -16,6 +16,7 @@ import {
   type ProspectScore,
 } from "@/lib/prospect-score-types";
 import { hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
+import { takeLimit } from "@/lib/rate-limit";
 
 function revalidateContact(contactId: string) {
   revalidatePath("/contacts");
@@ -33,6 +34,8 @@ export async function suggestProspectScore(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("ai", principal.id);
+  if (limited) return { error: limited.message };
 
   const id = contactId.trim();
   let contact: ScoringInput["contact"] | null;

@@ -198,7 +198,7 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
               if (row.actor_id) who = row.actor_name || row.actor_email || "Removed login";
               else if (row.user_agent?.startsWith("script:")) who = `Server script (${row.user_agent.slice(8).trim()})`;
               else if (row.action === "backup.create") who = "Nightly job";
-              else if (row.action.startsWith("auth.")) who = "Not signed in";
+              else if (row.action.startsWith("auth.") || row.action === "security.rate_limited") who = "Not signed in";
               const parsed = readDetails(row.details);
               const details = describeDetails(parsed, sections);
               const contactIds = contactIdsOf(row, parsed);

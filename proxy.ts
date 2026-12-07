@@ -22,7 +22,6 @@ const PUBLIC_API = /^\/api\/(?:auth\/|whatsapp\/webhook$|(?:backup|broadcasts|fo
 const API_MIN_ROLE: Array<[RegExp, Role]> = [
   [/^\/api\/(?:export\/backup|backup\/upload)$/, "super_admin"],
   [/^\/api\/export\/(?:contacts|activity)$/, "admin"],
-  [/^\/api\/contacts\/visible$/, "admin"],
 ];
 
 const SESSION_COOKIES = ["next-auth.session-token", "__Secure-next-auth.session-token"];

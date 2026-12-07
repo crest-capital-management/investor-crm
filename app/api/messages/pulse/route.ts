@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { contactScope } from "@/lib/access";
 import { getPrincipal } from "@/lib/auth";
 import { dbAs } from "@/lib/db";
+import { takeLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,8 @@ export async function GET() {
   // The signed session cookie plus the cached session check (lib/session.ts), since this runs every few seconds per open tab.
   const principal = await getPrincipal();
   if (!principal) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limited = await takeLimit("pulse", principal.id);
+  if (limited) return tooManyRequests(limited);
 
   try {
     // Over the person's own contacts only, so a user can't tell when hidden chats change.

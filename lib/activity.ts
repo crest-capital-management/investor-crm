@@ -28,6 +28,8 @@ export const ACTIVITY_ACTIONS = [
   "auth.logout",
   "auth.password_changed",
   "auth.reauth_failed",
+  // Too many requests (lib/rate-limit.ts)
+  "security.rate_limited",
   // Logins (added or removed by the azure/ scripts)
   "user.create",
   "user.password_reset",

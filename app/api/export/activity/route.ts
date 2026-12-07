@@ -8,6 +8,7 @@ import { csvCell } from "@/lib/csv";
 import { minRole } from "@/lib/permissions";
 import { isRole, ROLE_LABELS } from "@/lib/roles";
 import { contactInfo, getFeed, parseRange, sectionNames, teamMembers } from "@/lib/team";
+import { takeLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,8 @@ function when(iso: string): string {
 export async function GET(request: Request) {
   const principal = await getPrincipalWithRole(minRole("team.export"));
   if (!principal) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const limited = await takeLimit("export", principal.id);
+  if (limited) return tooManyRequests(limited, "text");
 
   const url = new URL(request.url);
   const range = parseRange({
