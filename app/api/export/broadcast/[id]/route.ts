@@ -140,7 +140,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     action: "export.broadcast",
     entityType: "broadcast",
     entityId: id,
-    details: { count: rows.length, format: "csv" },
+    details: { count: rows.length, format: "xlsx" },
   });
 
   const workbook = new ExcelJS.Workbook();
