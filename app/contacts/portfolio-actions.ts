@@ -4,7 +4,7 @@ import { logActivitySafe } from "@/lib/activity";
 import { canModifyOwn, NOT_YOURS_ERROR, withCanModify } from "@/lib/attribution";
 import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
 import { requireActionAuth, type Principal } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { encryptField, encryptJson } from "@/lib/encryption";
 import { withDecryptedAnalysis } from "@/lib/pii";
 import { analyzePortfolioUpdate, portfolioFileKind } from "@/lib/portfolio-analysis";
@@ -23,9 +23,9 @@ import {
 import { hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
 
 const MAX_PASTED_CHARS = 100_000;
-async function findContact(id: string): Promise<{ id: string } | null> {
+async function findContact(principal: Principal, id: string): Promise<{ id: string } | null> {
   try {
-    return await db.maybeOne<{ id: string }>("select id from public.contacts where id = $1", [id]);
+    return await dbAs(principal).maybeOne<{ id: string }>("select id from public.contacts where id = $1", [id]);
   } catch {
     return null;
   }
@@ -48,7 +48,7 @@ export async function preparePortfolioUpload(
   const kind = portfolioFileKind(filename, null);
   if (!kind || kind === "text") return { error: "Please choose a PDF, Excel (.xlsx) or CSV file." };
 
-  const contact = await findContact(contactId.trim());
+  const contact = await findContact(principal, contactId.trim());
   if (!contact) return { error: "The contact could not be found." };
 
   try {
@@ -76,7 +76,7 @@ export async function createPortfolioUpdate(
   if (!path.startsWith(`${id}/`) || path.includes("..")) return { error: "That file isn't available for this contact." };
 
   try {
-    const data = await db.one<{ id: string }>(
+    const data = await dbAs(principal).one<{ id: string }>(
       `insert into public.portfolio_updates (contact_id, file_path, file_name, mime_type, size_bytes, source, created_by)
        values ($1, $2, $3, $4, $5, 'file', $6)
        returning id`,
@@ -106,7 +106,7 @@ export async function createPortfolioUpdateFromText(
   if (!body) return { error: "Paste the update text first." };
   if (body.length > MAX_PASTED_CHARS) return { error: "That text is too long. Please paste under 100,000 characters." };
 
-  const contact = await findContact(id);
+  const contact = await findContact(principal, id);
   if (!contact) return { error: "The contact could not be found." };
 
   const cleanTitle = title.trim().slice(0, 80);
@@ -119,7 +119,7 @@ export async function createPortfolioUpdateFromText(
   }
 
   try {
-    const data = await db.one<{ id: string }>(
+    const data = await dbAs(principal).one<{ id: string }>(
       `insert into public.portfolio_updates (contact_id, title, file_path, file_name, mime_type, size_bytes, source, created_by)
        values ($1, $2, $3, $4, 'text/plain', $5, 'paste', $6)
        returning id`,
@@ -148,7 +148,7 @@ export async function analyzePortfolioUpdateById(
   type UpdateRow = { id: string; contact_id: string; file_path: string; file_name: string; mime_type: string | null; created_at: string };
   let row: UpdateRow | null;
   try {
-    row = await db.maybeOne<UpdateRow>(
+    row = await dbAs(principal).maybeOne<UpdateRow>(
       `select id, contact_id, file_path, file_name, mime_type, created_at
          from public.portfolio_updates
         where id = $1 and deleted_at is null`,
@@ -164,7 +164,7 @@ export async function analyzePortfolioUpdateById(
 
   let previousRow: { analysis: PortfolioAnalysis | null; title: string | null; file_name: string; created_at: string } | null;
   try {
-    previousRow = await db
+    previousRow = await dbAs(principal)
       .maybeOne<{ analysis: PortfolioAnalysis | null; title: string | null; file_name: string; created_at: string }>(
         `select analysis, title, file_name, created_at
            from public.portfolio_updates
@@ -197,14 +197,14 @@ export async function analyzePortfolioUpdateById(
   try {
     // Stored encrypted, as a JSON string inside the jsonb column.
     saved = analysis
-      ? await db.one<PortfolioUpdate>(
+      ? await dbAs(principal).one<PortfolioUpdate>(
           `update public.portfolio_updates
               set analysis = to_jsonb($2::text), analysis_status = 'done', analysis_error = null, as_of_date = $3
             where id = $1
             returning ${PORTFOLIO_UPDATE_COLUMNS}`,
           [row.id, encryptJson(analysis), asOfDate(analysis.aum.as_of)],
         )
-      : await db.one<PortfolioUpdate>(
+      : await dbAs(principal).one<PortfolioUpdate>(
           `update public.portfolio_updates
               set analysis_status = 'failed', analysis_error = $2
             where id = $1
@@ -229,7 +229,7 @@ export async function deletePortfolioUpdate(updateId: string): Promise<{ success
 
   let update: { contact_id: string; created_by: string | null } | null;
   try {
-    update = await db.maybeOne<{ contact_id: string; created_by: string | null }>(
+    update = await dbAs(principal).maybeOne<{ contact_id: string; created_by: string | null }>(
       "select contact_id, created_by from public.portfolio_updates where id = $1 and deleted_at is null",
       [updateId],
     );
@@ -243,7 +243,7 @@ export async function deletePortfolioUpdate(updateId: string): Promise<{ success
   // Users may delete only updates they added; admins and super admins any.
   if (!canModifyOwn(principal, update.created_by)) return { error: NOT_YOURS_ERROR };
   try {
-    await db.execute("update public.portfolio_updates set deleted_at = $2 where id = $1", [updateId, new Date().toISOString()]);
+    await dbAs(principal).execute("update public.portfolio_updates set deleted_at = $2 where id = $1", [updateId, new Date().toISOString()]);
   } catch {
     return { error: "The update could not be deleted." };
   }
@@ -267,7 +267,7 @@ export async function listPortfolioUpdates(
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
 
   try {
-    const updates = await db.query<PortfolioUpdate>(
+    const updates = await dbAs(principal).query<PortfolioUpdate>(
       `select ${PORTFOLIO_UPDATE_COLUMNS}
          from public.portfolio_updates
         where contact_id = $1 and deleted_at is null

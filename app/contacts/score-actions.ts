@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { logActivitySafe } from "@/lib/activity";
 import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { decryptJson, encryptField } from "@/lib/encryption";
 import type { PortfolioAnalysis } from "@/lib/portfolio-types";
 import { scoreProspect, type ScoringInput } from "@/lib/prospect-scoring";
@@ -37,7 +37,7 @@ export async function suggestProspectScore(
   const id = contactId.trim();
   let contact: ScoringInput["contact"] | null;
   try {
-    contact = await db.maybeOne<ScoringInput["contact"]>(
+    contact = await dbAs(principal).maybeOne<ScoringInput["contact"]>(
       `select id, name, company, tags, notes, date_saved from public.contacts where id = $1 and deleted_at is null`,
       [id],
     );
@@ -56,7 +56,7 @@ export async function suggestProspectScore(
   // The table may not exist yet; the score works without portfolio data.
   let portfolio: PortfolioAnalysis | null = null;
   try {
-    const row = await db.maybeOne<{ analysis: PortfolioAnalysis | null }>(
+    const row = await dbAs(principal).maybeOne<{ analysis: PortfolioAnalysis | null }>(
       `select analysis from public.portfolio_updates
         where contact_id = $1 and analysis_status = 'done' and deleted_at is null
         order by created_at desc limit 1`,
@@ -76,7 +76,7 @@ export async function suggestProspectScore(
 
   let saved: ProspectScore;
   try {
-    saved = await db.one<ProspectScore>(
+    saved = await dbAs(principal).one<ProspectScore>(
       `update public.contacts
           set ai_score = $2, ai_score_reason = $3, ai_scored_at = $4
         where id = $1
@@ -112,7 +112,7 @@ export async function setManualScore(
   const id = contactId.trim();
   let saved: ProspectScore;
   try {
-    saved = await db.one<ProspectScore>(
+    saved = await dbAs(principal).one<ProspectScore>(
       `update public.contacts
           set manual_score = $2, manual_score_reason = $3, manual_scored_at = $4
         where id = $1 and deleted_at is null
@@ -141,7 +141,7 @@ export async function clearManualScore(
   const id = contactId.trim();
   let saved: ProspectScore;
   try {
-    saved = await db.one<ProspectScore>(
+    saved = await dbAs(principal).one<ProspectScore>(
       `update public.contacts
           set manual_score = null, manual_score_reason = null, manual_scored_at = null
         where id = $1 and deleted_at is null

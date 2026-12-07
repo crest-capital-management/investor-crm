@@ -5,7 +5,7 @@ import { logActivity } from "@/lib/activity";
 import { requireActionRole } from "@/lib/auth";
 import { contactScope } from "@/lib/access";
 import { contactsMatching } from "@/lib/contact-filter";
-import { db, type Queryable } from "@/lib/db";
+import { type Queryable, dbAs, dbSystem } from "@/lib/db";
 import { minRole } from "@/lib/permissions";
 import { tagHash } from "@/lib/pii";
 import { TAG_OPTIONS } from "@/lib/tags";
@@ -39,7 +39,7 @@ async function authorise() {
 export async function listAccessUsers(): Promise<Result<{ users: AccessUser[] }>> {
   if (!(await authorise())) return { error: "Unauthorized" };
   try {
-    const users = await db.query<AccessUser>(
+    const users = await dbSystem.query<AccessUser>(
       "select id, name, email from public.crm_users where role = 'user' and status = 'active' order by email",
     );
     return { success: true, users };
@@ -108,7 +108,7 @@ export async function grantAccess(
   if (type === "tag" && !targets.every((tag) => typeof tag === "string")) return { error: INVALID_ID_ERROR };
 
   try {
-    return await db.tx(async (tx) => {
+    return await dbSystem.tx(async (tx) => {
       if (!(await allAreActiveUsers(tx, users))) return { error: ONLY_USERS };
       const values = await existingTargets(tx, type, targets);
       if (values.length === 0) return { error: "What you chose no longer exists." };
@@ -157,7 +157,7 @@ export async function revokeAccess(grantIds: string[]): Promise<Result<{ removed
   }
 
   try {
-    return await db.tx(async (tx) => {
+    return await dbSystem.tx(async (tx) => {
       const removed = await tx.query<{ user_id: string; contact_id: string | null; section_id: string | null; group_id: string | null }>(
         "delete from public.user_access_grants where id = any($1::uuid[]) returning user_id, contact_id, section_id, group_id",
         [grantIds],
@@ -198,7 +198,7 @@ export async function copyAccess(fromUserId: string, toUserId: string): Promise<
   if (fromUserId === toUserId) return { error: "Choose a different user to copy from." };
 
   try {
-    return await db.tx(async (tx) => {
+    return await dbSystem.tx(async (tx) => {
       if (!(await allAreActiveUsers(tx, [toUserId]))) return { error: ONLY_USERS };
       const from = await tx.maybeOne("select 1 from public.crm_users where id = $1 and role = 'user'", [fromUserId]);
       if (!from) return { error: "Access can only be copied from another login with the User role." };
@@ -250,7 +250,7 @@ export async function getVisibleContactCounts(userIds: string[]): Promise<Result
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return { success: true, counts: {} };
   try {
-    const rows = await db.tx(async (tx) => {
+    const rows = await dbSystem.tx(async (tx) => {
       await tx.execute("set local statement_timeout = '15s'");
       return tx.query<{ id: string; n: number }>(
         `select u.id, (select count(*)::int from public.visible_contact_ids(u.id)) as n

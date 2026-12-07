@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { UserAccessManager } from "@/components/users/user-access-manager";
 import { requireRole } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { minRole } from "@/lib/permissions";
 import { isRole, ROLE_LABELS } from "@/lib/roles";
 import { TAG_OPTIONS } from "@/lib/tags";
@@ -26,7 +26,7 @@ export default async function UserAccessPage({ params }: { params: Promise<{ id:
   await requireRole(minRole("access.manage"));
   if (!isUuid(id)) notFound();
 
-  const user = await db.maybeOne<{ id: string; email: string; name: string | null; role: string; status: string }>(
+  const user = await dbSystem.maybeOne<{ id: string; email: string; name: string | null; role: string; status: string }>(
     "select id, email, name, role, status from public.crm_users where id = $1",
     [id],
   );
@@ -61,9 +61,9 @@ export default async function UserAccessPage({ params }: { params: Promise<{ id:
     const [grants, visible, sections, groups, otherUsers] = await Promise.all([
       loadUserGrants(id),
       loadVisibleContacts(id),
-      db.query<{ id: string; name: string }>("select id, name from public.contact_sections order by sort_order, lower(name)"),
-      db.query<{ id: string; name: string }>("select id, name from public.groups where deleted_at is null order by lower(name)"),
-      db.query<{ id: string; name: string | null; email: string }>(
+      dbSystem.query<{ id: string; name: string }>("select id, name from public.contact_sections order by sort_order, lower(name)"),
+      dbSystem.query<{ id: string; name: string }>("select id, name from public.groups where deleted_at is null order by lower(name)"),
+      dbSystem.query<{ id: string; name: string | null; email: string }>(
         `select u.id, u.name, u.email from public.crm_users u
           where u.role = 'user' and u.id <> $1
             and exists (select 1 from public.user_access_grants g where g.user_id = u.id)

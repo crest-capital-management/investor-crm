@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { contactScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { isInvestorTag } from "@/lib/tags";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +49,7 @@ export default async function FollowUpsPage({
     const params: unknown[] = status === "pending" ? [] : [todayStr];
     // Users see the follow-ups of their own contacts only (lib/access.ts).
     const scope = contactScope(principal, params, "f.contact_id");
-    rows = await db.query<FollowUpRow>(
+    rows = await dbAs(principal).query<FollowUpRow>(
       `select f.id, f.contact_id, c.name as contact_name, c.tags as contact_tags,
               f.due_date::text as due_date, f.message
        from public.follow_ups f

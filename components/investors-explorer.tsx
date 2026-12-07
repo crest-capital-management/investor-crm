@@ -126,7 +126,7 @@ export function InvestorsExplorer({
       </div>
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col">
-        <InvestorTrackingTable investors={view.rows} unreadCounts={unreadCounts} />
+        <InvestorTrackingTable key={`${view.page}-${view.total}`} investors={view.rows} unreadCounts={unreadCounts} />
         <PaginationControls
           page={view.page}
           totalCount={view.total}

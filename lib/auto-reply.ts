@@ -1,5 +1,5 @@
 // scope: system: runs from the WhatsApp webhook.
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { sendWhatsAppMediaMessage } from "@/lib/whatsapp";
 import { insertOutboundMessage } from "@/lib/message-status";
 
@@ -58,7 +58,7 @@ export async function sendButtonAutoReply(
   if (!args.repliedToId) return;
   let original: { message_text: string | null } | null = null;
   try {
-    original = await db.maybeOne<{ message_text: string | null }>(
+    original = await dbSystem.maybeOne<{ message_text: string | null }>(
       "select message_text from whatsapp_messages where wamid = $1 and direction = 'out' limit 1",
       [args.repliedToId],
     );

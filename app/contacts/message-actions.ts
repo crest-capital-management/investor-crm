@@ -2,7 +2,7 @@
 
 import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
 import { requireActionAuth } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { draftMessage, type DraftInput } from "@/lib/message-drafting";
 import { isReplyWindowOpen } from "@/lib/reply-window";
 import { loadContactHistory, type ContactHistory } from "@/lib/ai-context";
@@ -26,7 +26,7 @@ export async function generatePersonalisedMessage(
   const id = contactId.trim();
   let contact: DraftInput["contact"] | null;
   try {
-    contact = await db.maybeOne<DraftInput["contact"]>(
+    contact = await dbAs(principal).maybeOne<DraftInput["contact"]>(
       `select id, name, company, tags, notes from public.contacts where id = $1 and deleted_at is null`,
       [id],
     );

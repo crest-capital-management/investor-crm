@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { messagePreview } from "@/lib/pii";
 import { contactScope } from "@/lib/access";
 import { getPrincipal } from "@/lib/auth";
@@ -27,7 +27,7 @@ export async function GET() {
   try {
     // Only the contacts this person may see: this list goes to the browser.
     const params: unknown[] = [];
-    const contacts = await db.query<Record<string, unknown>>(
+    const contacts = await dbAs(principal).query<Record<string, unknown>>(
       `select ${COLUMNS}, ${CONTACT_GROUPS_COLUMN} from contacts c
         where c.deleted_at is null and ${contactScope(principal, params)}
         order by c.id asc`,

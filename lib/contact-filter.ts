@@ -1,5 +1,5 @@
 // scope: checked-by-caller: every caller passes a `where` that includes contactScope.
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { matchesSearch, sortByName } from "@/lib/pii";
 
 type FilterRow = {
@@ -17,7 +17,7 @@ type FilterRow = {
  * encrypted, so the search runs here on the decrypted values instead of ILIKE.
  */
 export async function contactsMatching(where: string, params: unknown[], search: string): Promise<FilterRow[]> {
-  const rows = await db.query<FilterRow>(
+  const rows = await dbSystem.query<FilterRow>(
     `select c.id, c.name, c.phone, c.email, c.company, c.last_message_at from public.contacts c where ${where}`,
     params,
   );

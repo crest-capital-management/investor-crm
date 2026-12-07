@@ -1,6 +1,6 @@
 import { contactScope } from "@/lib/access";
 import type { Principal } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { phoneMatch, sortByName, tagMatch } from "@/lib/pii";
 import type { ContactSection, SectionsInfo } from "@/lib/section-filter";
 import { isUuid } from "@/lib/validate";
@@ -20,7 +20,7 @@ export async function loadSectionsInfo(
     extra += ` and ${tagMatch("c.", params, options.investorTags)}`;
   }
   const [sections, totals] = await Promise.all([
-    db.query<{ id: string; name: string; count: number }>(
+    dbSystem.query<{ id: string; name: string; count: number }>(
       `select s.id, s.name, count(c.id)::int as count
          from public.contact_sections s
          left join public.contacts c on c.section_id = s.id and c.deleted_at is null${extra}
@@ -28,7 +28,7 @@ export async function loadSectionsInfo(
         order by s.sort_order, lower(s.name)`,
       params,
     ),
-    db.one<{ total: number; none: number }>(
+    dbSystem.one<{ total: number; none: number }>(
       `select count(*)::int as total, count(*) filter (where c.section_id is null)::int as none
          from public.contacts c where c.deleted_at is null${extra}`,
       params,
@@ -47,16 +47,16 @@ export async function loadBroadcastContactChoices(): Promise<{
 }> {
   try {
     const [contacts, sections] = await Promise.all([
-      db
+      dbSystem
         .query<{ id: string; name: string; phone: string; section_id: string | null }>(
           "select id, name, phone, section_id from contacts where deleted_at is null",
         )
         .then(sortByName),
-      db.query<ContactSection>("select id, name from public.contact_sections order by sort_order, lower(name)"),
+      dbSystem.query<ContactSection>("select id, name from public.contact_sections order by sort_order, lower(name)"),
     ]);
     return { contacts, sections };
   } catch {
-    const contacts = await db
+    const contacts = await dbSystem
       .query<{ id: string; name: string; phone: string }>(
         "select id, name, phone from contacts where deleted_at is null",
       )
@@ -73,7 +73,7 @@ export async function loadBroadcastContactChoices(): Promise<{
 export async function assignNewContactsToSection(contactIds: string[], sectionId: string | null | undefined): Promise<void> {
   if (contactIds.length === 0) return;
   try {
-    await db.execute(
+    await dbSystem.execute(
       `update public.contacts
           set section_id = coalesce(
                 (select id from public.contact_sections where id = $2::uuid),
@@ -90,7 +90,7 @@ export async function assignNewContactsToSection(contactIds: string[], sectionId
 export async function sectionNameForPhone(phone: string): Promise<string | null> {
   try {
     const params: unknown[] = [];
-    const row = await db.maybeOne<{ name: string | null }>(
+    const row = await dbSystem.maybeOne<{ name: string | null }>(
       `select s.name from public.contacts c
          left join public.contact_sections s on s.id = c.section_id
         where ${phoneMatch("c.", params, phone)} and c.deleted_at is null
@@ -109,8 +109,8 @@ export type ContactSectionInfo = { sectionId: string | null; sections: ContactSe
 export async function loadContactSection(contactId: string): Promise<ContactSectionInfo | null> {
   try {
     const [row, sections] = await Promise.all([
-      db.maybeOne<{ section_id: string | null }>("select section_id from public.contacts where id = $1", [contactId]),
-      db.query<ContactSection>("select id, name from public.contact_sections order by sort_order, lower(name)"),
+      dbSystem.maybeOne<{ section_id: string | null }>("select section_id from public.contacts where id = $1", [contactId]),
+      dbSystem.query<ContactSection>("select id, name from public.contact_sections order by sort_order, lower(name)"),
     ]);
     return { sectionId: row?.section_id ?? null, sections };
   } catch {

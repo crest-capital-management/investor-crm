@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { messagePreview, tagMatch } from "@/lib/pii";
 import { contactScope } from "@/lib/access";
 import { getPrincipal } from "@/lib/auth";
@@ -26,7 +26,7 @@ export async function GET() {
 
   try {
     const params: unknown[] = [];
-    const investors = await db.query<Row>(
+    const investors = await dbAs(principal).query<Row>(
       `select ${COLUMNS} from contacts
         where ${tagMatch("", params, INVESTOR_TAGS)} and deleted_at is null and ${contactScope(principal, params, "id")}
         order by id asc`,
@@ -35,12 +35,12 @@ export async function GET() {
 
     // The latest interaction and the earliest pending follow-up per contact.
     const [interactions, followUps] = await Promise.all([
-      db.query<{ contact_id: string; created_at: string }>(
+      dbAs(principal).query<{ contact_id: string; created_at: string }>(
         `select contact_id, max(created_at) as created_at
            from interactions where deleted_at is null and contact_id is not null
           group by contact_id`,
       ),
-      db.query<{ contact_id: string; due_date: string }>(
+      dbAs(principal).query<{ contact_id: string; due_date: string }>(
         `select contact_id, min(due_date) as due_date
            from follow_ups where is_done = false and deleted_at is null and contact_id is not null
           group by contact_id`,

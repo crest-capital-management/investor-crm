@@ -147,9 +147,74 @@ export const db: Db = {
     }
   },
   async rawQuery<T extends QueryResultRow>(text: string, params?: Params) {
-    return (await getPool().query<T>({ text, values: params as unknown[], types: rawTypes })).rows;
+    // Backups read every row, so they run as "system" (see dbAs).
+    const client = await getPool().connect();
+    try {
+      await client.query("begin");
+      await client.query(actorStatement("system"));
+      const { rows } = await client.query<T>({ text, values: params as unknown[], types: rawTypes });
+      await client.query("commit");
+      return rows;
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   },
 };
+
+/**
+ * Who is asking, for row-level security (azure/migrations/010_row_level_security.sql).
+ * A signed-in person, or "system" for code with no person (webhook, scheduled
+ * jobs, login lookups, backups). The database role the app connects with
+ * (crm_app) sees only the rows this person may see.
+ */
+export type Actor = { id: string; role: "super_admin" | "admin" | "user" } | "system";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ROLES = new Set(["super_admin", "admin", "user"]);
+
+/** The statement that tells the database who is asking, for this transaction only. Values are checked, never free text. */
+function actorStatement(actor: Actor): string {
+  if (actor === "system") return "select set_config('app.role', 'system', true), set_config('app.user_id', '', true)";
+  if (!UUID.test(actor.id) || !ROLES.has(actor.role)) throw new Error("Invalid database actor.");
+  return `select set_config('app.role', '${actor.role}', true), set_config('app.user_id', '${actor.id}', true)`;
+}
+
+/**
+ * The query helpers for one person (or "system"). Every statement runs in its
+ * own short transaction that starts by saying who is asking, so row-level
+ * security applies and a pooled connection never carries the previous person's
+ * identity. Statements started together (Promise.all) use separate connections.
+ * Use `.tx` to run several statements as one all-or-nothing unit.
+ */
+export function dbAs(actor: Actor): Queryable & { tx<T>(fn: (tx: Queryable) => Promise<T>): Promise<T> } {
+  const statement = actorStatement(actor);
+  async function inTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await getPool().connect();
+    try {
+      await client.query("begin");
+      await client.query(statement);
+      const result = await fn(client);
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  return {
+    ...queryable((text, params) => inTransaction((client) => client.query(text, params as unknown[]))),
+    tx: <T>(fn: (tx: Queryable) => Promise<T>) =>
+      inTransaction((client) => fn(queryable((text, params) => client.query(text, params as unknown[])))),
+  };
+}
+
+/** For code with no signed-in person. */
+export const dbSystem = dbAs("system");
 
 /** True for a unique-constraint violation (for example a duplicate phone or wamid). */
 export function isUniqueViolation(error: unknown): boolean {

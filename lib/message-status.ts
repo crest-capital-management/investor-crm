@@ -1,5 +1,5 @@
 // scope: checked-by-caller: messages are saved only by actions that checked canSeeContact, or by the system.
-import { db, isUniqueViolation } from "@/lib/db";
+import { isUniqueViolation, dbSystem } from "@/lib/db";
 import { attributionColumns } from "@/lib/attribution";
 import { encryptField } from "@/lib/encryption";
 
@@ -101,7 +101,7 @@ export async function insertOutboundMessage(
 
   if (wamid) {
     try {
-      const message = await db.one<SavedMessage>(
+      const message = await dbSystem.one<SavedMessage>(
         `insert into whatsapp_messages (contact_id, direction, message_text, media_url, sent_at, wamid, status, status_at, sent_by, origin)
          values ($1, $2, $3, $4, $5, $6, 'sent', $5, $7, $8)
          returning ${SAVED_COLUMNS}`,
@@ -112,7 +112,7 @@ export async function insertOutboundMessage(
       // The webhook already saved this message (an echo arrived first): only
       // record who sent it.
       if (isUniqueViolation(err)) {
-        await db
+        await dbSystem
           .execute("update whatsapp_messages set sent_by = $2, origin = $3 where wamid = $1 and origin is null", [
             wamid,
             row.sent_by,
@@ -126,7 +126,7 @@ export async function insertOutboundMessage(
   }
 
   try {
-    const message = await db.one<SavedMessage>(
+    const message = await dbSystem.one<SavedMessage>(
       `insert into whatsapp_messages (contact_id, direction, message_text, media_url, sent_at, sent_by, origin)
        values ($1, $2, $3, $4, $5, $6, $7)
        returning ${SAVED_COLUMNS}`,
@@ -157,7 +157,7 @@ export async function applyDeliveryStatus(
 
   let message: { id: string; status: string | null } | null;
   try {
-    message = await db.maybeOne<{ id: string; status: string | null }>(
+    message = await dbSystem.maybeOne<{ id: string; status: string | null }>(
       "select id, status from whatsapp_messages where wamid = $1 limit 1",
       [wamid],
     );
@@ -174,7 +174,7 @@ export async function applyDeliveryStatus(
   if (current === "failed") return true;
 
   try {
-    await db.execute(
+    await dbSystem.execute(
       "update whatsapp_messages set status = $1, status_error = $2, status_at = $3 where id = $4",
       [status, status === "failed" ? errorText : null, at, message.id],
     );

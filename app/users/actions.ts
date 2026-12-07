@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { logActivity } from "@/lib/activity";
 import { requireActionRole, type Principal } from "@/lib/auth";
-import { db, isUniqueViolation, type Queryable } from "@/lib/db";
+import { isUniqueViolation, type Queryable, dbAs, dbSystem } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { newPasswordProblem } from "@/lib/password-rules";
 import { minRole } from "@/lib/permissions";
@@ -101,7 +101,7 @@ export async function createUser(input: {
   const id = crypto.randomUUID();
   try {
     const hash = await bcrypt.hash(input.password, 12);
-    await db.tx(async (tx) => {
+    await dbSystem.tx(async (tx) => {
       await tx.execute(
         `insert into public.crm_users (id, email, name, password_hash, role, must_change_password, created_by)
          values ($1, $2, $3, $4, $5, true, $6)`,
@@ -127,7 +127,7 @@ export async function changeUserRole(userId: string, role: string): Promise<Resu
   if (!isRole(role)) return { error: "Choose a role." };
 
   try {
-    const outcome = await db.tx(async (tx): Promise<Result> => {
+    const outcome = await dbSystem.tx(async (tx): Promise<Result> => {
       const target = await lockTarget(tx, userId);
       if (!target) return { error: NO_SUCH_USER };
       if (target.role === role) return { success: true };
@@ -166,7 +166,7 @@ export async function setUserActive(userId: string, active: boolean): Promise<Re
   if (typeof active !== "boolean") return { error: INVALID_ID_ERROR };
 
   try {
-    const outcome = await db.tx(async (tx): Promise<Result> => {
+    const outcome = await dbSystem.tx(async (tx): Promise<Result> => {
       const target = await lockTarget(tx, userId);
       if (!target) return { error: NO_SUCH_USER };
       if ((target.status === "active") === active) return { success: true };
@@ -211,7 +211,7 @@ export async function resetUserPassword(userId: string, password: string): Promi
 
   try {
     const hash = await bcrypt.hash(password, 12);
-    const outcome = await db.tx(async (tx): Promise<Result> => {
+    const outcome = await dbSystem.tx(async (tx): Promise<Result> => {
       const changed = await tx.execute(
         `update public.crm_users
             set password_hash = $2, password_updated_at = now(), must_change_password = true
@@ -242,7 +242,7 @@ export async function signOutEverywhere(userId: string): Promise<Result> {
   if (typeof auth === "string") return { error: auth };
 
   try {
-    const outcome = await db.tx(async (tx): Promise<Result> => {
+    const outcome = await dbSystem.tx(async (tx): Promise<Result> => {
       // Sessions remember password_updated_at (lib/session.ts); a new value ends them all.
       const changed = await tx.execute(
         "update public.crm_users set password_updated_at = clock_timestamp() where id = $1",

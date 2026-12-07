@@ -327,11 +327,21 @@ begin
 end;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.unread_conversations()
- RETURNS TABLE(contact_id uuid, unread_count bigint, last_message_at timestamp with time zone, last_message_text text, last_media_url text)
- LANGUAGE sql
- STABLE
-AS $function$
+-- Per-user unread (formerly azure/migrations/009_per_user_unread.sql).
+create table public.contact_reads (
+  user_id    uuid not null references public.crm_users (id) on delete cascade,
+  contact_id uuid not null references public.contacts (id) on delete cascade,
+  read_at    timestamp with time zone not null default now(),
+  primary key (user_id, contact_id)
+);
+
+create index contact_reads_contact_idx on public.contact_reads (contact_id);
+
+create or replace function public.unread_conversations(p_user uuid default null)
+ returns table(contact_id uuid, unread_count bigint, last_message_at timestamp with time zone, last_message_text text, last_media_url text)
+ language sql
+ stable
+as $function$
   select
     m.contact_id,
     count(*) as unread_count,
@@ -344,7 +354,17 @@ AS $function$
    and c.deleted_at is null
   where m.direction = 'in'
     and m.deleted_at is null
-    and m.sent_at > coalesce(c.last_read_at, '-infinity'::timestamptz)
+    and m.sent_at > greatest(
+      coalesce(c.last_read_at, '-infinity'::timestamptz),
+      case
+        when p_user is not null then coalesce(
+          (select r.read_at from public.contact_reads r where r.contact_id = c.id and r.user_id = p_user),
+          '-infinity'::timestamptz)
+        else coalesce(
+          (select max(r.read_at) from public.contact_reads r where r.contact_id = c.id),
+          '-infinity'::timestamptz)
+      end
+    )
     and m.sent_at > coalesce(
       (
         select max(o.sent_at)
@@ -560,5 +580,103 @@ as $function$
        )
      )
 $function$;
+
+-- Row-level security (formerly azure/migrations/010_row_level_security.sql).
+-- Applies only to the crm_app login; see azure/GO_LIVE_ROW_LEVEL_SECURITY.md.
+-- 1. The login. No superuser, no BYPASSRLS, owns nothing.
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'crm_app') then
+    create role crm_app login nosuperuser nocreatedb nocreaterole nobypassrls;
+  end if;
+  execute format('grant connect on database %I to crm_app', current_database());
+end
+$$;
+
+grant usage on schema public to crm_app;
+grant select, insert, update, delete on all tables in schema public to crm_app;
+grant usage, select on all sequences in schema public to crm_app;
+grant execute on all functions in schema public to crm_app;
+
+-- Tables and functions added later by migrations are usable by crm_app too.
+do $$
+begin
+  execute format('alter default privileges for role %I in schema public grant select, insert, update, delete on tables to crm_app', current_user);
+  execute format('alter default privileges for role %I in schema public grant usage, select on sequences to crm_app', current_user);
+  execute format('alter default privileges for role %I in schema public grant execute on functions to crm_app', current_user);
+end
+$$;
+
+-- The activity log is append-only (plan §8): the app can add and read, never change or erase.
+revoke update, delete, truncate on public.activity_log from crm_app;
+
+-- 2. Who is asking.
+create or replace function public.app_user() returns uuid
+language sql stable as $$
+  select nullif(current_setting('app.user_id', true), '')::uuid
+$$;
+
+create or replace function public.app_role() returns text
+language sql stable as $$
+  select coalesce(current_setting('app.role', true), '')
+$$;
+
+create or replace function public.app_sees_all() returns boolean
+language sql stable as $$
+  select coalesce(current_setting('app.role', true), '') in ('super_admin', 'admin', 'system')
+$$;
+
+-- visible_contact_ids reads the grants table, which has its own policy below:
+-- it runs with its owner's rights so it always sees every grant.
+alter function public.visible_contact_ids(uuid) security definer set search_path = public, pg_temp;
+
+-- 3. Policies. Contacts first, then everything that hangs off a contact.
+alter table public.contacts enable row level security;
+drop policy if exists contacts_access on public.contacts;
+create policy contacts_access on public.contacts to crm_app
+  -- created_by: a row just inserted is not yet visible to visible_contact_ids' own snapshot,
+  -- and INSERT ... RETURNING must pass this rule.
+  using (public.app_sees_all() or created_by = public.app_user() or id in (select public.visible_contact_ids(public.app_user())))
+  with check (public.app_sees_all() or created_by = public.app_user() or id in (select public.visible_contact_ids(public.app_user())));
+
+do $$
+declare t text;
+begin
+  foreach t in array array['whatsapp_messages', 'interactions', 'follow_ups', 'portfolio_updates', 'contact_groups']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists %I on public.%I', t || '_access', t);
+    execute format(
+      'create policy %I on public.%I to crm_app
+         using (public.app_sees_all() or contact_id in (select public.visible_contact_ids(public.app_user())))
+         with check (public.app_sees_all() or contact_id in (select public.visible_contact_ids(public.app_user())))',
+      t || '_access', t);
+  end loop;
+end
+$$;
+
+-- Read state: a person sees and changes only their own rows (the reminder job, as 'system', sees all).
+alter table public.contact_reads enable row level security;
+drop policy if exists contact_reads_access on public.contact_reads;
+create policy contact_reads_access on public.contact_reads to crm_app
+  using (user_id = public.app_user() or public.app_role() = 'system')
+  with check (user_id = public.app_user() or public.app_role() = 'system');
+
+-- Groups: a user sees the groups they were given; admins all.
+alter table public.groups enable row level security;
+drop policy if exists groups_access on public.groups;
+create policy groups_access on public.groups to crm_app
+  using (public.app_sees_all()
+         or id in (select g.group_id from public.user_access_grants g where g.user_id = public.app_user() and g.group_id is not null))
+  with check (public.app_sees_all());
+
+-- Grants: admins manage them; a person can read their own (the group rule above uses them).
+alter table public.user_access_grants enable row level security;
+drop policy if exists user_access_grants_read on public.user_access_grants;
+drop policy if exists user_access_grants_write on public.user_access_grants;
+create policy user_access_grants_read on public.user_access_grants for select to crm_app
+  using (public.app_sees_all() or user_id = public.app_user());
+create policy user_access_grants_write on public.user_access_grants for all to crm_app
+  using (public.app_sees_all()) with check (public.app_sees_all());
 
 commit;

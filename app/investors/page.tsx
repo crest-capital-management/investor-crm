@@ -6,7 +6,7 @@ import type { ContactRow } from "@/components/contact-details-dialog";
 import type { InvestorTrackingRow } from "@/components/investor-tracking-table";
 import { INVESTOR_TAGS } from "@/lib/tags";
 import { PAGE_SIZE, getTotalPages, parsePage } from "@/lib/pagination";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { param } from "@/lib/sql";
 import { tagMatch } from "@/lib/pii";
 import { contactsMatching, sortByRecentChatThenName } from "@/lib/contact-filter";
@@ -71,7 +71,7 @@ export default async function InvestorsPage({
     const pageIds = matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((row) => row.id);
     const params: unknown[] = [];
     const ids = param(params, pageIds);
-    contacts = await db.query<ContactRow>(
+    contacts = await dbAs(principal).query<ContactRow>(
       `select c.id, c.name, c.phone, c.email, c.company, c.tags, c.date_saved, c.notes,${sectionsInfo ? " c.section_id," : ""}
          ${CONTACT_GROUPS_COLUMN}
        from public.contacts c
@@ -84,13 +84,13 @@ export default async function InvestorsPage({
 
     if (contactIds.length) {
       [interactions, followUps, unreadCounts] = await Promise.all([
-        db.query<InteractionRow>(
+        dbAs(principal).query<InteractionRow>(
           `select contact_id, created_at from public.interactions
            where contact_id = any($1::uuid[]) and deleted_at is null
            order by created_at desc`,
           [contactIds],
         ),
-        db.query<FollowUpRow>(
+        dbAs(principal).query<FollowUpRow>(
           `select contact_id, due_date from public.follow_ups
            where contact_id = any($1::uuid[]) and is_done = false and deleted_at is null
            order by due_date asc`,

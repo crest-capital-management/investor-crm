@@ -5,8 +5,8 @@ import { logActivity } from "@/lib/activity";
 import { canModifyOwn, NOT_YOURS_ERROR, withCanModify, type Attribution } from "@/lib/attribution";
 import { FOLLOW_UP_COLUMNS } from "@/lib/detail-columns";
 import { canSeeContact, CONTACT_NOT_FOUND } from "@/lib/access";
-import { requireActionAuth } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { requireActionAuth, type Principal } from "@/lib/auth";
+import { dbAs } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { generateFollowUpSuggestion } from "@/lib/contact-ai";
 import { todayAsISODate } from "@/lib/format";
@@ -30,9 +30,9 @@ function revalidateFollowUpPages(contactId: string) {
 }
 
 /** The contact row the follow-up actions check for (null when it doesn't exist or the lookup failed). */
-async function findContact(contactId: string) {
+async function findContact(principal: Principal, contactId: string) {
   try {
-    return await db.maybeOne<{ id: string; tags: string[] | null }>(
+    return await dbAs(principal).maybeOne<{ id: string; tags: string[] | null }>(
       `select id, tags from public.contacts where id = $1`,
       [contactId],
     );
@@ -49,9 +49,9 @@ type FollowUpCheck = {
   created_by: string | null;
 };
 
-async function findFollowUp(followUpId: string) {
+async function findFollowUp(principal: Principal, followUpId: string) {
   try {
-    return await db.maybeOne<FollowUpCheck>(
+    return await dbAs(principal).maybeOne<FollowUpCheck>(
       `select id, contact_id, message, is_done, created_by from public.follow_ups where id = $1`,
       [followUpId],
     );
@@ -72,7 +72,7 @@ export async function getFollowUps(contactId: string) {
 
   let followUps: FollowUp[];
   try {
-    followUps = await db.query<FollowUp>(
+    followUps = await dbAs(principal).query<FollowUp>(
       `select ${FOLLOW_UP_COLUMNS}
        from public.follow_ups f
        where f.contact_id = $1 and f.deleted_at is null
@@ -110,7 +110,7 @@ export async function suggestFollowUp(
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
 
-  const contact = await findContact(normalizedContactId);
+  const contact = await findContact(principal, normalizedContactId);
   if (!contact) return { error: "The contact could not be found." };
 
   type MessageRow = { direction: string; message_text: string | null; sent_at: string; created_at: string };
@@ -119,14 +119,14 @@ export async function suggestFollowUp(
   let notes: NoteRow[];
   try {
     [messages, notes] = await Promise.all([
-      db.query<MessageRow>(
+      dbAs(principal).query<MessageRow>(
         `select direction, message_text, sent_at, created_at
          from public.whatsapp_messages
          where contact_id = $1 and deleted_at is null
          order by sent_at asc`,
         [normalizedContactId],
       ),
-      db.query<NoteRow>(
+      dbAs(principal).query<NoteRow>(
         `select note, created_at
          from public.interactions
          where contact_id = $1 and type = 'meeting' and deleted_at is null
@@ -183,11 +183,11 @@ export async function addFollowUp(
   }
   if (!normalizedMessage) return { error: "Follow-up message is required." };
 
-  const contact = await findContact(normalizedContactId);
+  const contact = await findContact(principal, normalizedContactId);
   if (!contact) return { error: "The contact could not be found." };
 
   try {
-    await db.tx(async (tx) => {
+    await dbAs(principal).tx(async (tx) => {
       const { id } = await tx.one<{ id: string }>(
         `insert into public.follow_ups (contact_id, due_date, message, is_done, created_by)
          values ($1, $2, $3, false, $4) returning id`,
@@ -220,11 +220,11 @@ export async function markFollowUpAsDone(followUpId: string, contactId: string) 
   if (!normalizedFollowUpId) return { error: "Invalid follow-up ID." };
   if (!normalizedContactId) return { error: "The contact could not be found." };
 
-  const contact = await findContact(normalizedContactId);
+  const contact = await findContact(principal, normalizedContactId);
   if (!contact) return { error: "The contact could not be found." };
 
   // 2. Verify follow-up exists, belongs to contact, and is not already done
-  const followUp = await findFollowUp(normalizedFollowUpId);
+  const followUp = await findFollowUp(principal, normalizedFollowUpId);
   if (!followUp) return { error: "Follow-up not found." };
 
   if (followUp.contact_id !== normalizedContactId) {
@@ -239,7 +239,7 @@ export async function markFollowUpAsDone(followUpId: string, contactId: string) 
   // The interaction and the "done" flag are saved together, so an orphaned interaction is never left behind.
   let recorded = false;
   try {
-    recorded = await db.tx(async (tx) => {
+    recorded = await dbAs(principal).tx(async (tx) => {
       await tx.execute(
         `insert into public.interactions (contact_id, type, note, created_by) values ($1, 'follow_up', $2, $3)`,
         [normalizedContactId, encryptField(followUp.message), principal.id],
@@ -291,11 +291,11 @@ export async function editFollowUp(
   }
   if (!normalizedMessage) return { error: "Follow-up message is required." };
 
-  const contact = await findContact(normalizedContactId);
+  const contact = await findContact(principal, normalizedContactId);
   if (!contact) return { error: "The contact could not be found." };
 
   // Verify follow-up exists, belongs to contact, and is pending (is_done === false)
-  const followUp = await findFollowUp(normalizedFollowUpId);
+  const followUp = await findFollowUp(principal, normalizedFollowUpId);
   if (!followUp) return { error: "Follow-up not found." };
   if (followUp.contact_id !== normalizedContactId) {
     return { error: "Follow-up does not belong to this investor." };
@@ -307,7 +307,7 @@ export async function editFollowUp(
   }
 
   try {
-    await db.tx(async (tx) => {
+    await dbAs(principal).tx(async (tx) => {
       await tx.execute(
         `update public.follow_ups set due_date = $1, message = $2 where id = $3 and is_done = false`,
         [normalizedDueDate, encryptField(normalizedMessage), normalizedFollowUpId],
@@ -339,11 +339,11 @@ export async function deleteFollowUp(followUpId: string, contactId: string) {
   if (!normalizedFollowUpId) return { error: "Invalid follow-up ID." };
   if (!normalizedContactId) return { error: "The contact could not be found." };
 
-  const contact = await findContact(normalizedContactId);
+  const contact = await findContact(principal, normalizedContactId);
   if (!contact) return { error: "The contact could not be found." };
 
   // Verify follow-up exists, belongs to contact, and is pending (is_done === false)
-  const followUp = await findFollowUp(normalizedFollowUpId);
+  const followUp = await findFollowUp(principal, normalizedFollowUpId);
   if (!followUp) return { error: "Follow-up not found." };
   if (followUp.contact_id !== normalizedContactId) {
     return { error: "Follow-up does not belong to this investor." };
@@ -355,7 +355,7 @@ export async function deleteFollowUp(followUpId: string, contactId: string) {
   }
 
   try {
-    await db.tx(async (tx) => {
+    await dbAs(principal).tx(async (tx) => {
       await tx.execute(
         `update public.follow_ups set deleted_at = $1 where id = $2 and is_done = false`,
         [new Date().toISOString(), normalizedFollowUpId],
@@ -387,11 +387,11 @@ export async function deleteCompletedFollowUp(followUpId: string, contactId: str
   if (!normalizedFollowUpId) return { error: "Invalid follow-up ID." };
   if (!normalizedContactId) return { error: "The contact could not be found." };
 
-  const contact = await findContact(normalizedContactId);
+  const contact = await findContact(principal, normalizedContactId);
   if (!contact) return { error: "The contact could not be found." };
 
   // Verify follow-up exists, belongs to contact, and is completed (is_done === true)
-  const followUp = await findFollowUp(normalizedFollowUpId);
+  const followUp = await findFollowUp(principal, normalizedFollowUpId);
   if (!followUp) return { error: "Follow-up not found." };
   if (followUp.contact_id !== normalizedContactId) {
     return { error: "Follow-up does not belong to this investor." };
@@ -406,7 +406,7 @@ export async function deleteCompletedFollowUp(followUpId: string, contactId: str
   // because the schema does not link follow_up_id to interaction_id, preventing accidental
   // deletion of other follow_up interactions with identical messages.
   try {
-    await db.tx(async (tx) => {
+    await dbAs(principal).tx(async (tx) => {
       await tx.execute(
         `update public.follow_ups set deleted_at = $1 where id = $2 and is_done = true`,
         [new Date().toISOString(), normalizedFollowUpId],

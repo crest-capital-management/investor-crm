@@ -1,5 +1,5 @@
 // scope: system: the reminder email job (and its test button, super admins only).
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { sendEmail } from "@/lib/resend";
 import { getAppSettings } from "@/lib/settings";
 import { getUnknownConversations } from "@/lib/unknown-numbers";
@@ -203,7 +203,7 @@ export async function runReminderDispatch({
 
   const [followUpsResult, unreadResult] = await Promise.all([
     settings.reminderIncludeFollowUps
-      ? db
+      ? dbSystem
           .query<FollowUpQueryRow>(
             `select f.id, f.due_date, f.message, f.contact_id, c.name as contact_name
                from follow_ups f
@@ -219,7 +219,7 @@ export async function runReminderDispatch({
           }))
       : Promise.resolve({ data: [] as FollowUpQueryRow[], error: null as string | null }),
     settings.reminderIncludeUnread
-      ? db
+      ? dbSystem
           .query<UnreadQueryRow>("select * from public.unread_conversations()")
           .catch(() => [] as UnreadQueryRow[])
       : Promise.resolve([] as UnreadQueryRow[]),
@@ -250,7 +250,7 @@ export async function runReminderDispatch({
   if (unreadRaw.length > 0) {
     const contactInfo = new Map<string, { name: string; phone: string }>();
     try {
-      const contacts = await db.query<{ id: string; name: string; phone: string }>(
+      const contacts = await dbSystem.query<{ id: string; name: string; phone: string }>(
         "select id, name, phone from contacts where id = any($1::uuid[])",
         [unreadRaw.map((row) => row.contact_id)],
       );

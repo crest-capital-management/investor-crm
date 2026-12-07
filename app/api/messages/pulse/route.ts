@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { contactScope } from "@/lib/access";
 import { getPrincipal } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export async function GET() {
     // Over the person's own contacts only, so a user can't tell when hidden chats change.
     const params: unknown[] = [];
     const scope = contactScope(principal, params, "contact_id");
-    const row = await db.one<{ fingerprint: string }>(
+    const row = await dbAs(principal).one<{ fingerprint: string }>(
       `select concat_ws(
                 '|',
                 count(*),

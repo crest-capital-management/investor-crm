@@ -1,5 +1,5 @@
 // scope: checked-by-caller: loadContactHistory is called only after canSeeContact (message-actions, score-actions).
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 
 /**
  * What the AI features (message drafting, prospect scoring, chat summary) read
@@ -20,21 +20,21 @@ export type ContactHistory = {
 /** A contact's WhatsApp messages, meeting notes and follow-ups (oldest first). Throws if a query fails. */
 export async function loadContactHistory(contactId: string): Promise<ContactHistory> {
   const [messages, meetingNotes, followUps] = await Promise.all([
-    db.query<HistoryMessage>(
+    dbSystem.query<HistoryMessage>(
       `select direction, message_text, sent_at, created_at
          from public.whatsapp_messages
         where contact_id = $1 and deleted_at is null
         order by sent_at asc`,
       [contactId],
     ),
-    db.query<HistoryNote>(
+    dbSystem.query<HistoryNote>(
       `select note, created_at
          from public.interactions
         where contact_id = $1 and type = 'meeting' and deleted_at is null
         order by created_at asc`,
       [contactId],
     ),
-    db.query<HistoryFollowUp>(
+    dbSystem.query<HistoryFollowUp>(
       `select due_date, message, is_done
          from public.follow_ups
         where contact_id = $1 and deleted_at is null`,

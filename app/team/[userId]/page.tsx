@@ -9,7 +9,7 @@ import { TeamFilters } from "@/components/team/team-filters";
 import { PaginationControls } from "@/components/pagination-controls";
 import { contactScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { can } from "@/lib/permissions";
 import { parsePage } from "@/lib/pagination";
 import { isRole, ROLE_LABELS } from "@/lib/roles";
@@ -89,7 +89,7 @@ export default async function PersonActivityPage({
     [stats, feed, overdue, opened, sent] = await Promise.all([
       getMemberStats([userId], range),
       getFeed({ memberIds: [userId], person: userId, range }, { number: parsePage(query.page), size: PAGE_SIZE }),
-      db.query<Overdue>(
+      dbAs(principal).query<Overdue>(
         `select f.id, f.contact_id, c.name as contact_name, f.due_date, f.message
            from public.follow_ups f join public.contacts c on c.id = f.contact_id and c.deleted_at is null
           where coalesce(f.assigned_to, f.created_by) = $1 and f.deleted_at is null and not coalesce(f.is_done, false)
@@ -97,7 +97,7 @@ export default async function PersonActivityPage({
           order by f.due_date limit 20`,
         overdueParams,
       ),
-      db.query<Opened>(
+      dbAs(principal).query<Opened>(
         `select l.contact_id, c.name as contact_name, count(*)::int as times, max(l.occurred_at) as last_at
            from public.activity_log l join public.contacts c on c.id = l.contact_id and c.deleted_at is null
           where l.actor_id = $1 and l.action = 'contact.view'
@@ -106,7 +106,7 @@ export default async function PersonActivityPage({
           group by l.contact_id, c.name order by max(l.occurred_at) desc limit 15`,
         openedParams,
       ),
-      db.query<Sent>(
+      dbAs(principal).query<Sent>(
         `select m.id, m.contact_id, c.name as contact_name, m.message_text, m.created_at, m.status
            from public.whatsapp_messages m
            ${BROADCAST_SENDER_JOIN}

@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { sortByName } from "@/lib/pii";
 import { logActivitySafe } from "@/lib/activity";
 import { getPrincipalWithRole } from "@/lib/auth";
@@ -55,11 +55,11 @@ function toCells(contact: ContactExportRow): string[] {
 async function loadContacts(ids: string[] | null): Promise<ContactExportRow[]> {
   const query = (columns: string) =>
     ids
-      ? db.query<ContactExportRow>(
+      ? dbSystem.query<ContactExportRow>(
           `select ${columns} from contacts c where c.id = any($1::uuid[]) and c.deleted_at is null`,
           [ids],
         )
-      : db
+      : dbSystem
           .query<ContactExportRow>(`select ${columns} from contacts c where c.deleted_at is null`)
           // Names are encrypted, so A to Z is sorted here.
           .then(sortByName);

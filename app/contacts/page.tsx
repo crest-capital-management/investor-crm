@@ -7,7 +7,7 @@ import type { ContactRow } from "@/components/contact-details-dialog";
 import { ImportContactsDialog } from "@/components/import-contacts-dialog";
 import { UpdateContactsDialog } from "@/components/update-contacts-dialog";
 import { ContactsExplorer } from "@/components/contacts-explorer";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { PAGE_SIZE, getTotalPages, parsePage } from "@/lib/pagination";
 import { getUnreadCountsByContact } from "@/lib/unread";
 import { CONTACT_GROUPS_COLUMN } from "@/lib/contact-queries";
@@ -15,6 +15,7 @@ import { pageClause, param } from "@/lib/sql";
 import { contactsMatching } from "@/lib/contact-filter";
 import { messagePreview, tagMatch } from "@/lib/pii";
 import { INVESTOR_TAGS } from "@/lib/tags";
+import { contactIdsVisibleTo, listAccessUsers } from "@/lib/user-access";
 import { loadSectionsInfo } from "@/lib/sections";
 import { ALL_SECTIONS, parseSectionParam, sectionCondition, type SectionsInfo } from "@/lib/section-filter";
 
@@ -25,7 +26,7 @@ export const metadata: Metadata = {
 export default async function ContactsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ search?: string; tags?: string; page?: string; section?: string }>;
+  searchParams: Promise<{ search?: string; tags?: string; page?: string; section?: string; visible?: string }>;
 }) {
   const resolvedSearchParams = await searchParams;
   const search = resolvedSearchParams.search?.trim() ?? "";
@@ -48,6 +49,11 @@ export default async function ContactsPage({
   let loadError: string | null = null;
   let sectionsInfo: SectionsInfo | null = null;
   let section = ALL_SECTIONS;
+  // "Visible to" filter (admins and up): a user id, or "none" for contacts no user has been given.
+  const canFilterByUser = can(principal.role, "access.manage");
+  const visibleParam = canFilterByUser ? (resolvedSearchParams.visible?.trim() ?? "") : "";
+  let accessUsers: { id: string; label: string }[] = [];
+  let visible = "";
 
   try {
     sectionsInfo = await loadSectionsInfo(principal);
@@ -59,6 +65,14 @@ export default async function ContactsPage({
     const conditions = ["c.deleted_at is null", contactScope(principal, filterParams)];
     const inSectionSql = sectionCondition(section, filterParams);
     if (inSectionSql) conditions.push(inSectionSql);
+    if (canFilterByUser) {
+      accessUsers = await listAccessUsers();
+      const ids = visibleParam ? await contactIdsVisibleTo(visibleParam) : null;
+      if (ids) {
+        visible = visibleParam;
+        conditions.push(`c.id = any(${param(filterParams, ids)}::uuid[])`);
+      }
+    }
     if (selectedTags.length > 0) conditions.push(tagMatch("c.", filterParams, selectedTags));
     if (search) {
       // Name and phone are encrypted: the search runs on the decrypted values, then filters by id.
@@ -76,8 +90,8 @@ export default async function ContactsPage({
     const isInvestor = tagMatch("c.", statsParams, INVESTOR_TAGS);
 
     const [filtered, stats, unread] = await Promise.all([
-      db.one<{ count: number }>(`select count(*)::int as count from public.contacts c where ${where}`, filterParams),
-      db.one<{ total: number; investors: number; tagged: number; groups: number }>(
+      dbAs(principal).one<{ count: number }>(`select count(*)::int as count from public.contacts c where ${where}`, filterParams),
+      dbAs(principal).one<{ total: number; investors: number; tagged: number; groups: number }>(
         `select
            (select count(*)::int from public.contacts c where ${statsWhere}) as total,
            (select count(*)::int from public.contacts c where ${statsWhere} and ${isInvestor}) as investors,
@@ -102,7 +116,7 @@ export default async function ContactsPage({
     // never shuffle between pages.
     const pageParams = [...filterParams];
     const paging = pageClause(pageParams, page, PAGE_SIZE);
-    contacts = await db.query<ContactRow>(
+    contacts = await dbAs(principal).query<ContactRow>(
       `select c.id, c.name, c.phone, c.email, c.company, c.tags, c.date_saved, c.notes,
               c.last_message_at, c.last_message_text, c.last_message_direction,${sectionsInfo ? " c.section_id," : ""}
               ${CONTACT_GROUPS_COLUMN}
@@ -179,7 +193,7 @@ export default async function ContactsPage({
       <ContactsExplorer
         // A new address from outside the list (a sidebar tag link, back/forward)
         // restarts it with that search, tags and page.
-        key={`${search}|${tagsParam}|${page}|${section}`}
+        key={`${search}|${tagsParam}|${page}|${section}|${visible}`}
         sectionsInfo={sectionsInfo}
         initialSection={section}
         serverContacts={contacts}
@@ -188,6 +202,8 @@ export default async function ContactsPage({
         initialSearch={search}
         initialTags={selectedTags}
         initialPage={page}
+        accessUsers={accessUsers}
+        initialVisible={visible}
       />
     </div>
   );

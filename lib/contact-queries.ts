@@ -3,7 +3,7 @@ import type { QueryResultRow } from "pg";
 import { canSeeContact } from "@/lib/access";
 import { withCanModify } from "@/lib/attribution";
 import type { Principal } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { dbAs, dbSystem } from "@/lib/db";
 import { decryptJson } from "@/lib/encryption";
 import { can } from "@/lib/permissions";
 import { hasRole } from "@/lib/roles";
@@ -68,7 +68,7 @@ function historySummary(action: string, details: unknown): string | null {
 
 /** The latest activity on one contact, newest first. */
 async function loadContactHistory(contactId: string): Promise<ContactHistoryEntry[]> {
-  const rows = await db.query<Omit<ContactHistoryEntry, "summary"> & { details: string | null }>(
+  const rows = await dbSystem.query<Omit<ContactHistoryEntry, "summary"> & { details: string | null }>(
     `select l.id, l.occurred_at, l.action, l.outcome, l.actor_role, l.details,
             (select coalesce(nullif(u.name, ''), u.email) from public.crm_users u where u.id = l.actor_id) as actor_name
        from public.activity_log l
@@ -118,7 +118,7 @@ export type ContactDetailData = {
 export async function loadContactDetail(id: string, principal: Principal): Promise<ContactDetailData | null> {
   let contact: DetailContact | null;
   try {
-    contact = await db.maybeOne<DetailContact>(
+    contact = await dbAs(principal).maybeOne<DetailContact>(
       `select c.id, c.name, c.phone, c.email, c.company, c.tags, c.date_saved, c.notes,
               c.whatsapp_summary, c.whatsapp_summary_generated_at,
               ${CONTACT_GROUPS_COLUMN}
@@ -135,7 +135,7 @@ export async function loadContactDetail(id: string, principal: Principal): Promi
 
   async function load<T extends QueryResultRow>(sql: string): Promise<{ data: T[]; error: unknown }> {
     try {
-      return { data: await db.query<T>(sql, [id]), error: null };
+      return { data: await dbAs(principal).query<T>(sql, [id]), error: null };
     } catch (error) {
       return { data: [], error };
     }

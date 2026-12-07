@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { contactScope } from "@/lib/access";
 import { requireAuthFast } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { PaginationControls } from "@/components/pagination-controls";
 import {
   UnreadMessagesList,
@@ -32,14 +32,15 @@ export default async function UnreadMessagesPage({
   const requestedPage = parsePage((await searchParams).page);
   const { principal } = await requireAuthFast();
   // Users see unread chats of their own contacts only (lib/access.ts).
-  const scopeParams: unknown[] = [];
+  // Unread is per person (migration 009): the first parameter is this login.
+  const scopeParams: unknown[] = [principal.id];
   const scope = contactScope(principal, scopeParams, "u.contact_id");
 
   let count = 0;
   let countFailed = false;
   try {
     count = (
-      await db.one<{ n: number }>(`select count(*)::int as n from public.unread_conversations() u where ${scope}`, scopeParams)
+      await dbAs(principal).one<{ n: number }>(`select count(*)::int as n from public.unread_conversations($1::uuid) u where ${scope}`, scopeParams)
     ).n;
   } catch {
     countFailed = true;
@@ -65,8 +66,8 @@ export default async function UnreadMessagesPage({
   let listFailed = false;
   try {
     const listParams = [...scopeParams, to - from + 1, from];
-    rows = await db.query<UnreadRpcRow>(
-      `select u.* from public.unread_conversations() u where ${scope}
+    rows = await dbAs(principal).query<UnreadRpcRow>(
+      `select u.* from public.unread_conversations($1::uuid) u where ${scope}
         order by u.last_message_at desc limit $${listParams.length - 1} offset $${listParams.length}`,
       listParams,
     );
@@ -91,7 +92,7 @@ export default async function UnreadMessagesPage({
   let contactsFailed = false;
   if (contactIds.length) {
     try {
-      contactRows = await db.query<ContactRow>(
+      contactRows = await dbAs(principal).query<ContactRow>(
         "select id, name, phone, tags from contacts where id = any($1::uuid[])",
         [contactIds],
       );

@@ -1,6 +1,6 @@
 // scope: admin-only: broadcasts need broadcasts.manage; the scheduled job runs as the system.
 import { revalidatePath } from "next/cache";
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { phoneHash, sortByName, tagMatch } from "@/lib/pii";
 import {
@@ -44,7 +44,7 @@ const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
 async function contactsWithOpenReplyWindow(contactIds: string[]): Promise<Set<string> | null> {
   const since = new Date(Date.now() - REPLY_WINDOW_MS).toISOString();
   try {
-    const rows = await db.query<{ contact_id: string }>(
+    const rows = await dbSystem.query<{ contact_id: string }>(
       `select distinct contact_id
          from whatsapp_messages
         where contact_id = any($1::uuid[])
@@ -297,7 +297,7 @@ async function prepareBroadcast(
     media_url: string | null;
   } | null;
   try {
-    broadcast = await db.maybeOne(
+    broadcast = await dbSystem.maybeOne(
       `select id, message_text, target_type, target_ids, template_id, variable_mappings, media_url
          from broadcasts
         where id = $1 and deleted_at is null`,
@@ -327,7 +327,7 @@ async function prepareBroadcast(
     } | null;
     try {
       // header_format is read through to_jsonb so this works before migration 004.
-      tmpl = await db.maybeOne(
+      tmpl = await dbSystem.maybeOne(
         `select id, name, language, body_text, meta_template_id, approved_at,
                 to_jsonb(t) ->> 'header_format' as header_format
            from templates t
@@ -386,7 +386,7 @@ async function prepareBroadcast(
 /** The contacts a broadcast targets (group members, tagged or hand-picked). */
 async function resolveTargetContacts(prepared: PreparedBroadcast): Promise<TargetContact[]> {
   if (prepared.targetType === "manual") {
-    return db.query<TargetContact>(
+    return dbSystem.query<TargetContact>(
       `select id, name, phone, email
          from contacts
         where id = any($1::uuid[]) and deleted_at is null`,
@@ -396,7 +396,7 @@ async function resolveTargetContacts(prepared: PreparedBroadcast): Promise<Targe
 
   if (prepared.targetType === "group") {
     // A contact in several of the groups is listed once.
-    return db.query<TargetContact>(
+    return dbSystem.query<TargetContact>(
       `select distinct on (c.id) c.id, c.name, c.phone, c.email
          from contact_groups cg
          join contacts c on c.id = cg.contact_id
@@ -408,7 +408,7 @@ async function resolveTargetContacts(prepared: PreparedBroadcast): Promise<Targe
 
   if (prepared.targetType === "tag") {
     const params: unknown[] = [];
-    return db.query<TargetContact>(
+    return dbSystem.query<TargetContact>(
       `select id, name, phone, email
          from contacts
         where ${tagMatch("", params, prepared.targetIds)} and deleted_at is null`,
@@ -448,7 +448,7 @@ export async function startBroadcast(
   // can't be recorded nothing has been sent, and the broadcast stays as it was.
   let alreadyStarted = false;
   try {
-    await db.tx(async (tx) => {
+    await dbSystem.tx(async (tx) => {
       const claimed = await tx.query<{ id: string }>(
         `update broadcasts set status = 'sending'
           where id = $1 and status = $2
@@ -510,7 +510,7 @@ async function sendToRecipient(
     const sentAt = status === "sent" ? new Date().toISOString() : null;
     try {
       // wamid is only set when WhatsApp returned a message ID; otherwise it is left as it was.
-      await db.execute(
+      await dbSystem.execute(
         `update broadcast_recipients
             set status = $2, error = $3, sent_at = $4, wamid = coalesce($5, wamid)
           where id = $1`,
@@ -598,7 +598,7 @@ async function sendToRecipient(
 
 /** Current counts; marks the broadcast sent (with its summary) once all are done. */
 async function finalizeIfDone(broadcastId: string): Promise<BroadcastProgress> {
-  const countRows = await db.query<{ status: string; n: number }>(
+  const countRows = await dbSystem.query<{ status: string; n: number }>(
     `select status, count(*)::int as n
        from broadcast_recipients
       where broadcast_id = $1
@@ -624,13 +624,13 @@ async function finalizeIfDone(broadcastId: string): Promise<BroadcastProgress> {
 
   // Names are encrypted, so the A-Z order (and the first 100) are taken here.
   const [skippedRows, failedRows] = await Promise.all([
-    db
+    dbSystem
       .query<{ name: string | null }>(
         `select name from broadcast_recipients where broadcast_id = $1 and status = 'skipped'`,
         [broadcastId],
       )
       .then((rows) => sortByName(rows).slice(0, 100)),
-    db
+    dbSystem
       .query<{ name: string | null; error: string | null }>(
         `select name, error from broadcast_recipients where broadcast_id = $1 and status = 'failed'`,
         [broadcastId],
@@ -650,7 +650,7 @@ async function finalizeIfDone(broadcastId: string): Promise<BroadcastProgress> {
     })),
   };
 
-  await db.execute(
+  await dbSystem.execute(
     `update broadcasts
         set status = 'sent', sent_at = $2, send_summary = $3::jsonb
       where id = $1 and status = 'sending'`,
@@ -675,7 +675,7 @@ export async function processBroadcast(
 
   // A recipient left "sending" by a run that was cut off may or may not have
   // received the message; never resend, record it as failed instead.
-  await db.execute(
+  await dbSystem.execute(
     `update broadcast_recipients
         set status = 'failed',
             error = 'Interrupted while sending; it may or may not have been delivered.'
@@ -686,7 +686,7 @@ export async function processBroadcast(
   const { prepared, error } = await prepareBroadcast(broadcastId);
   if (!prepared) {
     // E.g. its template was deleted mid-send: the rest can't be sent.
-    await db.execute(
+    await dbSystem.execute(
       `update broadcast_recipients
           set status = 'failed', error = $2
         where broadcast_id = $1 and status = 'pending'`,
@@ -698,7 +698,7 @@ export async function processBroadcast(
   while (Date.now() < deadline) {
     let recipients: RecipientRow[];
     try {
-      recipients = await db.query<RecipientRow>(
+      recipients = await dbSystem.query<RecipientRow>(
         "select * from public.claim_broadcast_recipients($1::uuid, $2::int)",
         [broadcastId, BATCH_SIZE],
       );
@@ -734,7 +734,7 @@ export async function sendBroadcastBatch(broadcastId: string): Promise<SendBroad
   if (!broadcastId) return { error: "Broadcast ID is required." };
 
   try {
-    const broadcast = await db.maybeOne<{ status: string }>(
+    const broadcast = await dbSystem.maybeOne<{ status: string }>(
       "select status from broadcasts where id = $1 and deleted_at is null",
       [broadcastId],
     );
@@ -769,7 +769,7 @@ export async function retryFailedBroadcastRecipients(
   if (!broadcastId) return { error: "Broadcast ID is required." };
 
   try {
-    const broadcast = await db.maybeOne<{ status: string }>(
+    const broadcast = await dbSystem.maybeOne<{ status: string }>(
       "select status from broadcasts where id = $1 and deleted_at is null",
       [broadcastId],
     );
@@ -778,7 +778,7 @@ export async function retryFailedBroadcastRecipients(
     if (broadcast.status === "sent") {
       let requeued: { id: string }[];
       try {
-        requeued = await db.query<{ id: string }>(
+        requeued = await dbSystem.query<{ id: string }>(
           `update broadcast_recipients
               set status = 'pending', error = null, claimed_at = null, sent_at = null
             where broadcast_id = $1
@@ -797,7 +797,7 @@ export async function retryFailedBroadcastRecipients(
             "Nothing can be retried: the failed recipients have an invalid number, or their message may already have been delivered.",
         };
       }
-      await db.execute(
+      await dbSystem.execute(
         "update broadcasts set status = 'sending' where id = $1 and status = 'sent'",
         [broadcastId],
       );
@@ -841,7 +841,7 @@ export async function dispatchDueBroadcasts(): Promise<DispatchDueBroadcastsSumm
 
   let dueBroadcasts: { id: string }[];
   try {
-    dueBroadcasts = await db.query<{ id: string }>(
+    dueBroadcasts = await dbSystem.query<{ id: string }>(
       `select id from broadcasts
         where status = 'scheduled' and scheduled_for <= $1 and deleted_at is null
         order by scheduled_for asc`,
@@ -866,7 +866,7 @@ export async function dispatchDueBroadcasts(): Promise<DispatchDueBroadcastsSumm
   }
 
   // A failed lookup here is treated as "nothing is sending".
-  const sending = await db
+  const sending = await dbSystem
     .query<{ id: string }>(
       `select id from broadcasts
         where status = 'sending' and deleted_at is null

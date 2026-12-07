@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { dbAs } from "@/lib/db";
 import { isUuid } from "@/lib/sql";
 import { contactScope } from "@/lib/access";
 import { getPrincipal } from "@/lib/auth";
@@ -23,7 +23,7 @@ export async function GET(
   try {
     const params: unknown[] = [id];
     update = isUuid(id)
-      ? await db.maybeOne<{ file_path: string; file_name: string }>(
+      ? await dbAs(principal).maybeOne<{ file_path: string; file_name: string }>(
           `select file_path, file_name from portfolio_updates
             where id = $1::uuid and deleted_at is null and ${contactScope(principal, params, "contact_id")}`,
           params,

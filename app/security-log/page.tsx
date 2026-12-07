@@ -9,7 +9,7 @@ import { ACTION_LABELS } from "@/lib/activity-labels";
 import { contactIdsOf, describeDetails, describeIp, formatTime, MAX_CONTACT_NAMES, readDetails } from "@/lib/activity-format";
 import { requireRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
-import { db } from "@/lib/db";
+import { dbSystem } from "@/lib/db";
 import { getTotalPages, parsePage } from "@/lib/pagination";
 import { isUuid, pageClause } from "@/lib/sql";
 
@@ -104,10 +104,10 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
   const contacts = new Map<string, { name: string | null; deleted: boolean }>();
   const sections = new Map<string, string>();
   try {
-    totalCount = (await db.one<{ n: number }>(`select count(*)::int as n from public.activity_log l ${whereSql}`, params)).n;
+    totalCount = (await dbSystem.one<{ n: number }>(`select count(*)::int as n from public.activity_log l ${whereSql}`, params)).n;
     page = Math.min(parsePage(query.page), getTotalPages(totalCount, PAGE_SIZE));
     const pageParams = [...params];
-    rows = await db.query<LogRow>(
+    rows = await dbSystem.query<LogRow>(
       `select l.id, l.occurred_at, l.actor_id, a.name as actor_name, a.email as actor_email,
               l.action, l.entity_type, l.entity_id, t.email as target_email, l.contact_id,
               l.outcome, l.details, l.ip, l.user_agent
@@ -119,8 +119,8 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
         ${pageClause(pageParams, page, PAGE_SIZE)}`,
       pageParams,
     );
-    people = await db.query("select id, name, email from public.crm_users order by email");
-    for (const section of await db.query<{ id: string; name: string }>("select id, name from public.contact_sections")) {
+    people = await dbSystem.query("select id, name, email from public.crm_users order by email");
+    for (const section of await dbSystem.query<{ id: string; name: string }>("select id, name from public.contact_sections")) {
       sections.set(section.id, section.name);
     }
     // Only the names shown are fetched: a bulk change can carry thousands of
@@ -129,7 +129,7 @@ export default async function SecurityLogPage({ searchParams }: { searchParams: 
       ...new Set(rows.flatMap((row) => contactIdsOf(row, readDetails(row.details)).slice(0, MAX_CONTACT_NAMES))),
     ];
     if (ids.length) {
-      const found = await db.query<{ id: string; name: string | null; deleted_at: string | null }>(
+      const found = await dbSystem.query<{ id: string; name: string | null; deleted_at: string | null }>(
         "select id, name, deleted_at from public.contacts where id = any($1::uuid[])",
         [ids],
       );
