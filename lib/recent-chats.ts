@@ -107,10 +107,12 @@ export async function getRecentChats(
         -- A broadcast's messages carry no sender; it is the one on the broadcast (matched by message id).
         -- Joined once for all chats, not inside the lookup above.
         left join (
-          select br.wamid, bc.sent_by
+          -- One row per message id (the column is not unique), so the join can never multiply chats.
+          select distinct on (br.wamid) br.wamid, bc.sent_by
             from public.broadcast_recipients br
             join public.broadcasts bc on bc.id = br.broadcast_id
            where br.wamid is not null and bc.sent_by is not null
+           order by br.wamid, bc.id
         ) bs on lo.sent_by is null and lo.origin = 'broadcast' and bs.wamid = lo.wamid
     )`;
 
