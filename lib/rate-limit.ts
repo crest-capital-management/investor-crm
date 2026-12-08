@@ -17,7 +17,7 @@ const HOUR = 60 * MINUTE;
 const LIMITS = {
   /** Message drafts, prospect score, follow-up suggestion, chat summary, portfolio analysis, voice notes. */
   ai: { windows: [{ max: 20, ms: 5 * MINUTE }, { max: 200, ms: 24 * HOUR }], what: "AI requests" },
-  /** Contacts, activity and backup downloads. */
+  /** Contacts, activity, broadcast recipients and backup downloads. */
   export: { windows: [{ max: 10, ms: HOUR }], what: "downloads" },
   /** Upload links handed out (each link takes one file) and pasted portfolio text. */
   upload: { windows: [{ max: 30, ms: 10 * MINUTE }], what: "uploads" },
