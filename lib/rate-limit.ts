@@ -103,7 +103,8 @@ export async function logRefusal(kind: LimitKind, who: string, actorId: string |
     action: "security.rate_limited",
     outcome: "denied",
     entityType: "rate_limit",
-    entityId: kind,
+    // Without a signed-in person (wrong scheduler secret) the address is who was refused: name it.
+    entityId: actorId ? kind : `${kind}:${who}`,
     details: { limit: LIMITS[kind].what },
   });
 }
