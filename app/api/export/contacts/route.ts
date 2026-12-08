@@ -138,7 +138,8 @@ export async function GET() {
   const userId = (await getPrincipalWithRole(minRole("contacts.export")))?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const limited = await takeLimit("export", userId);
-  if (limited) return tooManyRequests(limited);
+  // A plain download link: a sentence the browser shows, not a JSON file it saves.
+  if (limited) return tooManyRequests(limited, "text");
   return respond(userId, null, "csv", "");
 }
 
