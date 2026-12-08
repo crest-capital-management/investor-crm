@@ -22,6 +22,7 @@ import {
   uploadPortfolioFile,
 } from "@/lib/storage";
 import { hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
+import { takeLimit } from "@/lib/rate-limit";
 
 const MAX_PASTED_CHARS = 100_000;
 async function findContact(principal: Principal, id: string): Promise<{ id: string } | null> {
@@ -43,6 +44,8 @@ export async function preparePortfolioUpload(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("upload", principal.id);
+  if (limited) return { error: limited.message };
 
   if (!size) return { error: "No file selected." };
   if (size > MAX_PORTFOLIO_FILE_BYTES) return { error: "File is too large. Please choose a file under 15MB." };
@@ -102,6 +105,8 @@ export async function createPortfolioUpdateFromText(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("upload", principal.id);
+  if (limited) return { error: limited.message };
 
   const id = contactId.trim();
   const body = text.trim();
@@ -146,6 +151,8 @@ export async function analyzePortfolioUpdateById(
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(updateId)) return { error: INVALID_ID_ERROR };
+  const limited = await takeLimit("ai", principal.id);
+  if (limited) return { error: limited.message };
 
   type UpdateRow = { id: string; contact_id: string; file_path: string; file_name: string; mime_type: string | null; created_at: string };
   let row: UpdateRow | null;

@@ -11,11 +11,11 @@ import { dbAs } from "@/lib/db";
 import { PAGE_SIZE, getTotalPages, parsePage } from "@/lib/pagination";
 import { getUnreadCountsByContact } from "@/lib/unread";
 import { CONTACT_GROUPS_COLUMN } from "@/lib/contact-queries";
-import { pageClause, param } from "@/lib/sql";
-import { contactsMatching } from "@/lib/contact-filter";
+import { pageClause } from "@/lib/sql";
+import { CONTACT_LIST_ORDER, contactListWhere } from "@/lib/contact-list";
 import { messagePreview, tagMatch } from "@/lib/pii";
 import { INVESTOR_TAGS } from "@/lib/tags";
-import { contactIdsVisibleTo, listAccessUsers } from "@/lib/user-access";
+import { listAccessUsers } from "@/lib/user-access";
 import { loadSectionsInfo } from "@/lib/sections";
 import { ALL_SECTIONS, parseSectionParam, sectionCondition, type SectionsInfo } from "@/lib/section-filter";
 
@@ -59,27 +59,11 @@ export default async function ContactsPage({
     sectionsInfo = await loadSectionsInfo(principal);
     section = parseSectionParam(resolvedSearchParams.section, sectionsInfo);
 
-    // The section, search and tag filter, shared by the filtered count and the page of contacts.
-    const filterParams: unknown[] = [];
-    // Users see only their contacts (lib/access.ts); admins all.
-    const conditions = ["c.deleted_at is null", contactScope(principal, filterParams)];
-    const inSectionSql = sectionCondition(section, filterParams);
-    if (inSectionSql) conditions.push(inSectionSql);
-    if (canFilterByUser) {
-      accessUsers = await listAccessUsers();
-      const ids = visibleParam ? await contactIdsVisibleTo(visibleParam) : null;
-      if (ids) {
-        visible = visibleParam;
-        conditions.push(`c.id = any(${param(filterParams, ids)}::uuid[])`);
-      }
-    }
-    if (selectedTags.length > 0) conditions.push(tagMatch("c.", filterParams, selectedTags));
-    if (search) {
-      // Name and phone are encrypted: the search runs on the decrypted values, then filters by id.
-      const matches = await contactsMatching(conditions.join(" and "), filterParams, search);
-      conditions.push(`c.id = any(${param(filterParams, matches.map((row) => row.id))}::uuid[])`);
-    }
-    const where = conditions.join(" and ");
+    if (canFilterByUser) accessUsers = await listAccessUsers();
+    // The section, search, tag and "Visible to" filter, shared by the filtered count and the page of contacts.
+    const filter = await contactListWhere(principal, { search, tags: selectedTags, section, visible: visibleParam });
+    visible = filter.visible;
+    const { where, params: filterParams } = filter;
 
     // The overview cards count the chosen section only.
     const statsParams: unknown[] = [];
@@ -112,8 +96,6 @@ export default async function ContactsPage({
     // Clamp so a stale or hand-typed ?page=999 shows the last page instead of erroring.
     page = Math.min(requestedPage, getTotalPages(filteredCount));
 
-    // Most recent chat first, like WhatsApp; "id" is a tie-breaker so rows
-    // never shuffle between pages.
     const pageParams = [...filterParams];
     const paging = pageClause(pageParams, page, PAGE_SIZE);
     contacts = await dbAs(principal).query<ContactRow>(
@@ -122,7 +104,7 @@ export default async function ContactsPage({
               ${CONTACT_GROUPS_COLUMN}
          from public.contacts c
         where ${where}
-        order by c.last_message_at desc nulls last, c.date_saved desc, c.id asc
+        order by ${CONTACT_LIST_ORDER}
         ${paging}`,
       pageParams,
     ).then((rows) => rows.map((row) => ({ ...row, last_message_text: messagePreview(row.last_message_text) })));
@@ -189,11 +171,8 @@ export default async function ContactsPage({
         ))}
       </div>
 
-      {/* Search, tag filter, table and paging (instant once all contacts are loaded) */}
+      {/* Search, tag filter, table and paging: each change asks the server for that page */}
       <ContactsExplorer
-        // A new address from outside the list (a sidebar tag link, back/forward)
-        // restarts it with that search, tags and page.
-        key={`${search}|${tagsParam}|${page}|${section}|${visible}`}
         sectionsInfo={sectionsInfo}
         initialSection={section}
         serverContacts={contacts}

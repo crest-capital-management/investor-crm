@@ -12,6 +12,7 @@ import { generateFollowUpSuggestion } from "@/lib/contact-ai";
 import { loadAiAbout } from "@/lib/ai-context";
 import { todayAsISODate } from "@/lib/format";
 import { isValidDate, hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
+import { takeLimit } from "@/lib/rate-limit";
 
 export type FollowUp = Attribution & {
   id: string;
@@ -107,6 +108,8 @@ export async function suggestFollowUp(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("ai", principal.id);
+  if (limited) return { error: limited.message };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };

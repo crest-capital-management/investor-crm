@@ -37,6 +37,7 @@ import { insertOutboundMessage, type SavedMessage } from "@/lib/message-status";
 import { assignNewContactsToSection, sectionNameForPhone } from "@/lib/sections";
 import { extractPlaceholders, fillPlaceholders } from "@/lib/template-placeholders";
 import { isValidDate, isValidEmail, hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
+import { takeLimit } from "@/lib/rate-limit";
 
 // Excel files are read into memory on the server, so keep uploads small (the request size cap is serverActions.bodySizeLimit in next.config.ts).
 const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
@@ -453,6 +454,8 @@ export async function sendWhatsAppReply(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("send", principal.id);
+  if (limited) return { error: limited.message };
 
   const normalizedContactId = contactId.trim();
   const normalizedMessage = message.trim();
@@ -515,6 +518,8 @@ export async function sendWhatsAppTemplateToContact(
   if (hasInvalidId(contactId, templateId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("send", principal.id);
+  if (limited) return { error: limited.message };
 
   const contact = await attempt(() =>
     dbAs(principal).maybeOne<{ id: string; phone: string }>(
@@ -604,6 +609,8 @@ export async function resendFailedWhatsAppMessage(messageId: string): Promise<Se
   const { error: authError, principal } = await requireActionAuth();
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(messageId)) return { error: INVALID_ID_ERROR };
+  const limited = await takeLimit("send", principal.id);
+  if (limited) return { error: limited.message };
 
   type OriginalRow = {
     id: string;
@@ -714,6 +721,8 @@ export async function prepareWhatsAppMediaUpload(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("upload", principal.id);
+  if (limited) return { error: limited.message };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
@@ -754,6 +763,8 @@ export async function sendWhatsAppMediaFromStorage(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("send", principal.id);
+  if (limited) return { error: limited.message };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };
@@ -1355,6 +1366,8 @@ export async function generateWhatsAppSummary(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("ai", principal.id);
+  if (limited) return { error: limited.message };
 
   const normalizedContactId = contactId.trim();
   if (!normalizedContactId) return { error: "The contact could not be found." };

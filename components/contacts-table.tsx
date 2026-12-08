@@ -45,7 +45,7 @@ export function ContactsTable({
   contacts,
   search,
   unreadCounts = {},
-  matchingIds,
+  loadMatchingIds,
   totalMatching = 0,
   sections,
 }: {
@@ -53,8 +53,8 @@ export function ContactsTable({
   search: string;
   /** Contact sections (absent before the sections database change is applied). */
   sections?: ContactSection[];
-  /** Ids of every contact matching the current search and tag filter (all pages), when known. */
-  matchingIds?: string[];
+  /** Loads the ids of every contact matching the current filters (all pages), for "Select all". */
+  loadMatchingIds?: () => Promise<string[] | null>;
   totalMatching?: number;
   /** Unread WhatsApp message counts keyed by contact id. */
   unreadCounts?: Record<string, number>;
@@ -67,6 +67,7 @@ export function ContactsTable({
   const [tagDialogOpen, setTagDialogOpen] = useState(false);
   const [moveDialogOpen, setMoveDialogOpen] = useState(false);
   const [accessDialogOpen, setAccessDialogOpen] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
   // Bulk actions are for admins (users only work single contacts); the server checks again.
   const role = useRole();
   const allowed = (capability: Parameters<typeof can>[1]) => role !== null && can(role, capability);
@@ -108,6 +109,18 @@ export function ContactsTable({
       }
       return next;
     });
+  }
+
+  async function selectAllMatching() {
+    if (!loadMatchingIds || selectingAll) return;
+    setSelectingAll(true);
+    const ids = await loadMatchingIds();
+    setSelectingAll(false);
+    if (!ids) {
+      toast("The matching contacts could not be loaded. Please try again.", "error");
+      return;
+    }
+    setSelectedIds(new Set(ids));
   }
 
   async function handleDelete() {
@@ -166,16 +179,17 @@ export function ContactsTable({
         <div className="mb-3 flex shrink-0 items-center justify-between rounded-lg border bg-background px-4 py-2.5">
           <p className="text-sm font-medium">
             {selectedIds.size} contact{selectedIds.size === 1 ? "" : "s"} selected
-            {matchingIds && totalMatching > contacts.length && allSelected && selectedIds.size < totalMatching && (
+            {loadMatchingIds && totalMatching > contacts.length && allSelected && selectedIds.size < totalMatching && (
               <button
                 type="button"
-                onClick={() => setSelectedIds(new Set(matchingIds))}
-                className="ml-3 font-normal text-primary underline underline-offset-2"
+                onClick={() => void selectAllMatching()}
+                disabled={selectingAll}
+                className="ml-3 font-normal text-primary underline underline-offset-2 disabled:opacity-60"
               >
-                Select all {totalMatching.toLocaleString("en-IN")} matching contacts
+                {selectingAll ? "Selecting…" : `Select all ${totalMatching.toLocaleString("en-IN")} matching contacts`}
               </button>
             )}
-            {matchingIds && selectedIds.size > contacts.length && selectedIds.size === totalMatching && (
+            {loadMatchingIds && selectedIds.size > contacts.length && selectedIds.size === totalMatching && (
               <button
                 type="button"
                 onClick={() => setSelectedIds(new Set())}

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { safeEqual } from "@/lib/secure-compare";
+import { clientIpFromForwardedFor } from "@/lib/login-rate-limit";
+import { checkLimit, logRefusal, recordHit, tooManyRequests } from "@/lib/rate-limit";
 
 /**
  * A POST handler for a scheduled job, called by the server's cron job with
@@ -12,13 +14,17 @@ export function schedulerRoute(run: () => Promise<object>, failureMessage: strin
   return async function POST(request: Request) {
     const authHeader = request.headers.get("authorization");
     const expectedSecret = process.env.SCHEDULER_SECRET;
+    // Wrong secrets are counted per address; the right one is never limited.
+    const address = clientIpFromForwardedFor(request.headers.get("x-forwarded-for")) ?? "unknown";
+    const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const token = authHeader.slice(7).trim();
-    if (!expectedSecret || !safeEqual(token, expectedSecret)) {
+    if (!token || !expectedSecret || !safeEqual(token, expectedSecret)) {
+      const refusal = checkLimit("scheduler", address);
+      if (refusal) {
+        await logRefusal("scheduler", address, null, refusal);
+        return tooManyRequests(refusal);
+      }
+      recordHit("scheduler", address);
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

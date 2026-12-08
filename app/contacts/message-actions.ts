@@ -8,6 +8,7 @@ import { isReplyWindowOpen } from "@/lib/reply-window";
 import { loadContactHistory, type ContactHistory } from "@/lib/ai-context";
 import { todayAsISODate } from "@/lib/format";
 import { hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
+import { takeLimit } from "@/lib/rate-limit";
 
 /**
  * Drafts a personalised message for a contact. Nothing is saved or sent: the
@@ -22,6 +23,8 @@ export async function generatePersonalisedMessage(
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
   // A contact this person can't see is "not found" (lib/access.ts).
   if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
+  const limited = await takeLimit("ai", principal.id);
+  if (limited) return { error: limited.message };
 
   const id = contactId.trim();
   let contact: DraftInput["contact"] | null;

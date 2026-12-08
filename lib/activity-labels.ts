@@ -11,6 +11,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "auth.logout": "Signed out",
   "auth.password_changed": "Password changed",
   "auth.reauth_failed": "Password check refused",
+  "security.rate_limited": "Too many requests (refused)",
   "user.create": "Login added",
   "user.password_reset": "Password reset",
   "user.delete": "Login removed",

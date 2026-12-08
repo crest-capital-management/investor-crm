@@ -7,6 +7,7 @@ import { logActivitySafe } from "@/lib/activity";
 import { getPrincipalWithRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
 import { isUuid } from "@/lib/validate";
+import { takeLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +103,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   const { id } = await params;
   if (!isUuid(id)) return NextResponse.json({ error: "Broadcast not found." }, { status: 404 });
+  // Read with fetch by the download button, which shows the JSON error as a toast.
+  const limited = await takeLimit("export", principal.id);
+  if (limited) return tooManyRequests(limited);
 
   let rows: RecipientExportRow[];
   try {
