@@ -350,7 +350,7 @@ export function PortfolioUpdatesSection({
         </div>
       </div>
       <p className="mt-4 text-sm text-muted-foreground">
-        Attach a PDF, Excel or CSV update (or paste text). AI pulls out AUM, returns, and the top and bottom 5 stocks.
+        Attach an Excel or CSV update (or paste text). AI pulls out AUM, returns, and the top and bottom 5 stocks.
       </p>
 
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}

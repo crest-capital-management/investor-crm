@@ -1,13 +1,11 @@
 "use client";
 
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Loader2, Mic } from "lucide-react";
+import { useState, type FormEvent } from "react";
 
 import {
   addMeetingNote,
   deleteMeetingNote,
   getMeetingNotes,
-  transcribeVoiceNote,
   updateMeetingNote,
   type MeetingNote,
 } from "@/app/contacts/actions";
@@ -89,7 +87,7 @@ function NoteHistory({
   );
 }
 
-/** A contact's meeting notes: list, add (typed or from a voice note), edit and delete. */
+/** A contact's meeting notes: list, add, edit and delete. */
 export function MeetingNotesSection({
   contactId,
   isInvestor,
@@ -109,8 +107,6 @@ export function MeetingNotesSection({
   const [addingMeetingNote, setAddingMeetingNote] = useState(false);
   const [meetingNote, setMeetingNote] = useState("");
   const [savingMeetingNote, setSavingMeetingNote] = useState(false);
-  const [transcribingVoiceNote, setTranscribingVoiceNote] = useState(false);
-  const voiceNoteInputRef = useRef<HTMLInputElement>(null);
 
   const [editingMeetingNote, setEditingMeetingNote] = useState<MeetingNote | null>(null);
   const [editMeetingNoteText, setEditMeetingNoteText] = useState("");
@@ -178,25 +174,6 @@ export function MeetingNotesSection({
     toast("Meeting note deleted.");
   }
 
-  async function handleVoiceNoteFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    setTranscribingVoiceNote(true);
-    const result = await transcribeVoiceNote(contactId, file);
-    setTranscribingVoiceNote(false);
-
-    if ("error" in result) {
-      toast(result.error, "error");
-      return;
-    }
-
-    setMeetingNote(result.transcript);
-    setAddingMeetingNote(true);
-    toast("Voice note transcribed — review and save below.");
-  }
-
   async function handleAddMeetingNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const normalizedNote = meetingNote.trim();
@@ -230,23 +207,6 @@ export function MeetingNotesSection({
             <p className="mt-1 text-sm text-muted-foreground">Record and review {noun} conversations.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <input
-              ref={voiceNoteInputRef}
-              type="file"
-              accept="audio/*"
-              className="hidden"
-              onChange={handleVoiceNoteFileChange}
-              disabled={transcribingVoiceNote}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => voiceNoteInputRef.current?.click()}
-              disabled={transcribingVoiceNote}
-            >
-              {transcribingVoiceNote ? <Loader2 className="size-4 animate-spin" /> : <Mic className="size-4" />}
-              {transcribingVoiceNote ? "Transcribing..." : "Upload Voice Note"}
-            </Button>
             <Button type="button" variant="outline" onClick={() => setAddingMeetingNote(true)}>
               Add Meeting Note
             </Button>

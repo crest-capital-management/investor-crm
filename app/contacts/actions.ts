@@ -12,7 +12,7 @@ import { emailHash, phoneHash, phoneMatch, tagColumns } from "@/lib/pii";
 import { isReplyWindowOpen } from "@/lib/reply-window";
 import { revalidatePath } from "next/cache";
 import { generateChatSummary } from "@/lib/contact-ai";
-import { transcribeVoiceNoteToMeetingNote } from "@/lib/gemini";
+import { loadAiAbout } from "@/lib/ai-context";
 import {
   mimeTypeToWhatsAppMediaType,
   normalizeToLocalPhone,
@@ -399,58 +399,6 @@ export async function addMeetingNote(contactId: string, note: string) {
   revalidatePath("/investors");
   revalidatePath(`/investors/${normalizedContactId}`);
   return { success: true };
-}
-
-const MAX_VOICE_NOTE_BYTES = 5 * 1024 * 1024; // the live host rejects requests over about 6MB
-
-export type TranscribeVoiceNoteResult =
-  | { success: true; transcript: string }
-  | { error: string };
-
-/**
- * Transcribes an uploaded voice note recording into a meeting note draft
- * using Gemini's audio understanding. Only returns the drafted text — it is
- * not saved until the user reviews and confirms it via the normal Add
- * Meeting Note dialog. The audio file itself is not stored anywhere.
- */
-export async function transcribeVoiceNote(
-  contactId: string,
-  file: File,
-): Promise<TranscribeVoiceNoteResult> {
-  const { error: authError, principal } = await requireActionAuth();
-  if (authError) return { error: "Unauthorized" };
-  if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
-  // A contact this person can't see is "not found" (lib/access.ts).
-  if (!(await canSeeContact(principal, contactId).catch(() => false))) return { error: CONTACT_NOT_FOUND };
-
-  const normalizedContactId = contactId.trim();
-  if (!normalizedContactId) return { error: "The contact could not be found." };
-
-  if (!file || file.size === 0) return { error: "No file selected." };
-  if (file.size > MAX_VOICE_NOTE_BYTES) {
-    return { error: "File is too large. Please choose a recording under 5MB." };
-  }
-  if (!file.type.startsWith("audio/")) {
-    return { error: `Unsupported file type: ${file.type || "unknown"}. Please upload an audio file.` };
-  }
-
-  if (!(await contactExists(principal, normalizedContactId))) return { error: "The contact could not be found." };
-
-  let audioBuffer: Buffer;
-  try {
-    const arrayBuffer = await file.arrayBuffer();
-    audioBuffer = Buffer.from(arrayBuffer);
-  } catch {
-    return { error: "Could not read the selected file." };
-  }
-
-  try {
-    const transcript = await transcribeVoiceNoteToMeetingNote(audioBuffer, file.type);
-    return { success: true, transcript };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Failed to transcribe the voice note.";
-    return { error: msg };
-  }
 }
 
 export type MeetingNote = Attribution & {
@@ -1428,7 +1376,7 @@ export async function generateWhatsAppSummary(
       return { error: "No WhatsApp messages found to summarize." };
     }
 
-    const summary = await generateChatSummary(messages);
+    const summary = await generateChatSummary(messages, await loadAiAbout(normalizedContactId));
     const nowIso = new Date().toISOString();
 
     try {

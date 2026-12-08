@@ -9,6 +9,7 @@ import { requireActionAuth, type Principal } from "@/lib/auth";
 import { dbAs } from "@/lib/db";
 import { encryptField } from "@/lib/encryption";
 import { generateFollowUpSuggestion } from "@/lib/contact-ai";
+import { loadAiAbout } from "@/lib/ai-context";
 import { todayAsISODate } from "@/lib/format";
 import { isValidDate, hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
 
@@ -143,6 +144,7 @@ export async function suggestFollowUp(
       messages,
       notes,
       todayAsISODate(),
+      await loadAiAbout(normalizedContactId),
     );
 
     if (!suggestion.needed) {
