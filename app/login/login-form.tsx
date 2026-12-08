@@ -4,7 +4,6 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { clearAllRowsCache } from "@/lib/use-all-rows";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail, Shield } from "lucide-react";
 
 import { startLogin } from "@/app/login/actions";
@@ -32,9 +31,6 @@ export default function LoginForm() {
       setIsLoading(false);
       return false;
     }
-    // A session that ended without the Sign out button (switched off, expired) leaves the
-    // previous person's lists in this tab's memory: never show them to the one signing in now.
-    clearAllRowsCache();
     router.replace("/dashboard");
     router.refresh();
     return true;

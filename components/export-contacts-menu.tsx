@@ -17,8 +17,10 @@ export type ExportOption = {
   /** Shown in the menu, e.g. "Current results (120) · Excel". */
   label: string;
   format: "csv" | "xlsx";
-  /** Contacts to export; leave out for every contact. */
+  /** Contacts to export; leave out (and loadIds) for every contact. */
   ids?: string[];
+  /** Loads the contacts to export when chosen (the current results, which the browser doesn't hold). */
+  loadIds?: () => Promise<string[] | null>;
   fileLabel?: "selected" | "filtered";
 };
 
@@ -38,7 +40,13 @@ export function ExportContactsMenu({
   async function run(option: ExportOption) {
     if (working) return;
     setWorking(true);
-    const result = await downloadContactsExport({ ids: option.ids, format: option.format, label: option.fileLabel });
+    const ids = option.loadIds ? await option.loadIds() : option.ids;
+    if (option.loadIds && !ids) {
+      setWorking(false);
+      toast("The matching contacts could not be loaded. Please try again.", "error");
+      return;
+    }
+    const result = await downloadContactsExport({ ids: ids ?? undefined, format: option.format, label: option.fileLabel });
     setWorking(false);
     if ("error" in result) {
       toast(result.error, "error");

@@ -3,6 +3,7 @@ import { buildCrmBackup, encodeBackupFile } from "@/lib/backup";
 import { logActivitySafe } from "@/lib/activity";
 import { getPrincipalWithRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
+import { takeLimit, tooManyRequests } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,8 @@ export async function GET() {
   if (!userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const limited = await takeLimit("export", userId);
+  if (limited) return tooManyRequests(limited, "text");
 
   let file: Buffer;
   try {

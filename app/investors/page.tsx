@@ -143,10 +143,8 @@ export default async function InvestorsPage({
         </p>
       </div>
 
-      {/* Search, table and paging (instant once all investors are loaded) */}
+      {/* Search, table and paging: each change asks the server for that page */}
       <InvestorsExplorer
-        // A new address from outside the list (back/forward) restarts it with that search and page.
-        key={`${search}|${page}|${section}`}
         sectionsInfo={sectionsInfo}
         initialSection={section}
         serverRows={rows}

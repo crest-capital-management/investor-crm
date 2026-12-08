@@ -13,6 +13,7 @@ import {
   type SendBroadcastResult,
 } from "@/lib/broadcast-dispatch";
 import { isUuid, hasInvalidId, INVALID_ID_ERROR } from "@/lib/validate";
+import { takeLimit } from "@/lib/rate-limit";
 import {
   createBroadcastHeaderUploadTarget,
   isUploadPath,
@@ -191,9 +192,11 @@ export async function prepareBroadcastHeaderUpload(
   mimeType: string,
   size: number,
 ): Promise<{ path: string; uploadUrl: string } | { error: string }> {
-  const { error: authError } = await requireActionRole(minRole("broadcasts.manage"));
+  const { error: authError, principal } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(templateId)) return { error: INVALID_ID_ERROR };
+  const limited = await takeLimit("upload", principal.id);
+  if (limited) return { error: limited.message };
 
   const format = await templateHeaderFormat(templateId);
   if (!format) return { error: "This template doesn't take a file." };
@@ -281,6 +284,8 @@ export async function createScheduledBroadcast(
   if (authError) {
     return { error: "Unauthorized" };
   }
+  const limited = await takeLimit("broadcast", userId);
+  if (limited) return { error: limited.message };
 
   const messageText = (data?.message_text ?? "").trim();
   if (!messageText) {
@@ -583,11 +588,19 @@ export async function deleteBroadcasts(ids: string[]) {
  * sendBroadcastNow, call it again while the result says `done: false`.
  */
 export async function retryFailedBroadcast(broadcastId: string): Promise<SendBroadcastResult> {
-  const { error: authError } = await requireActionRole(minRole("broadcasts.manage"));
+  const { error: authError, userId } = await requireActionRole(minRole("broadcasts.manage"));
   if (authError) {
     return { error: "Unauthorized" };
   }
   if (hasInvalidId(broadcastId)) return { error: INVALID_ID_ERROR };
+  // The page calls this once per batch; only the call that starts the retry (status still "sent") counts.
+  const before = await db
+    .maybeOne<{ status: string }>("select status from broadcasts where id = $1", [broadcastId])
+    .catch(() => null);
+  if (before?.status === "sent") {
+    const limited = await takeLimit("broadcast", userId);
+    if (limited) return { error: limited.message };
+  }
 
   const result = await retryFailedBroadcastRecipients(broadcastId);
   revalidatePath("/broadcasts");
@@ -614,6 +627,8 @@ export async function sendBroadcastNow(
     .maybeOne<{ status: string }>("select status from broadcasts where id = $1", [broadcastId])
     .catch(() => null);
   if (before?.status === "draft") {
+    const limited = await takeLimit("broadcast", userId);
+    if (limited) return { error: limited.message };
     await db
       .execute("update broadcasts set sent_by = $2 where id = $1 and status = 'draft'", [broadcastId, userId])
       .catch(() => undefined);
