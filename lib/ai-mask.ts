@@ -38,18 +38,19 @@ function notAnId(value: string): boolean {
 // A digit run stops at a space or at a full stop / comma ending a sentence, but not inside a number (1,234 or 98.5).
 // Order matters: the longer, more specific patterns run first.
 const PATTERNS: Pattern[] = [
-  // Account, folio, client / DP / BO ids and demat numbers, by their label.
+  // Account, folio, client / DP / BO ids and demat numbers, by their label. The label may be in the
+  // cell before ("Client Code | ZX9911": spreadsheets are flattened with " | " between cells).
   {
     kind: "ACCOUNT",
     regex:
-      /\b(?:(?:demat|bank|trading|savings)\s+(?:account|a\/c)|a\/c|acct|account|folio|client\s*id|client\s*code|dp\s*id|bo\s*id|demat|ucc)(?:\s*(?:no\.?|number|#|\(s\)))?\s*[:.\-]?\s*([A-Z0-9][A-Z0-9/-]{3,})/gi,
+      /\b(?:(?:demat|bank|trading|savings)\s+(?:account|a\/c)|a\/c|acct|account|folio|client\s*id|client\s*code|dp\s*id|bo\s*id|demat|ucc)(?:\s*(?:no\.?|number|#|\(s\)))?\s*[:.\-|]?\s*([A-Z0-9][A-Z0-9/-]{3,})/gi,
     group: 1,
     keep: notAnId,
   },
   // Aadhaar by its label, also written without spaces.
   {
     kind: "AADHAAR",
-    regex: /\b(?:aadhaar|aadhar|uid)(?:\s*(?:no\.?|number|#))?\s*[:.\-]?\s*(\d{4}[ -]?\d{4}[ -]?\d{4})(?!\d)/gi,
+    regex: /\b(?:aadhaar|aadhar|uid)(?:\s*(?:no\.?|number|#))?\s*[:.\-|]?\s*(\d{4}[ -]?\d{4}[ -]?\d{4})(?!\d)/gi,
     group: 1,
   },
   // NSDL demat ids (IN + 14 digits) and CDSL BO ids (16 digits).

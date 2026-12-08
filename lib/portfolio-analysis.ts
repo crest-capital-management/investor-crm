@@ -20,12 +20,16 @@ export function portfolioFileKind(fileName: string, mimeType: string | null): Po
   return null;
 }
 
+// A row or column label saying its numbers are phones or ids, which lib/ai-mask.ts must still see as they are.
+const ID_LABEL = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|aadhaa?r|uid|account|a\/c|acct|folio|client|demat|dp|bo|ucc)\b/i;
+
 /**
  * A cell as text. Big whole numbers get Indian grouping (₹650 crore as
- * "6,50,00,00,000"), so lib/ai-mask.ts never mistakes an amount for a phone.
+ * "6,50,00,00,000"), so lib/ai-mask.ts never mistakes an amount for a phone;
+ * not in a row or column labelled as a phone or id, which must be hidden.
  */
-function cellText(value: ExcelJS.CellValue): string {
-  if (typeof value === "number" && Number.isInteger(value) && Math.abs(value) >= 1e9) return value.toLocaleString("en-IN");
+function cellText(value: ExcelJS.CellValue, isId: boolean): string {
+  if (!isId && typeof value === "number" && Number.isInteger(value) && Math.abs(value) >= 1e9) return value.toLocaleString("en-IN");
   return cellValueToString(value);
 }
 
@@ -39,10 +43,29 @@ async function workbookToText(buffer: Buffer): Promise<string> {
   const parts: string[] = [];
   for (const sheet of workbook.worksheets) {
     const lines: string[] = [];
+    // Columns whose header says phone or id ("Mobile", "Aadhaar"), by column, with that header.
+    const idColumns = new Map<number, string>();
+    let lastRow = 0;
     sheet.eachRow({ includeEmpty: false }, (row) => {
+      // A blank row starts a new table with its own headers.
+      if (row.number > lastRow + 1) idColumns.clear();
+      lastRow = row.number;
       const values = row.values as ExcelJS.CellValue[];
+      const filled = values.filter((value) => value !== null && value !== undefined && value !== "");
+      // A header row is all words ("Nominee | Mobile | Aadhaar"), unlike "Mobile | 98765 43210".
+      const isHeader = filled.length > 1 && filled.every((value) => typeof value === "string" && !/\d/.test(value));
+      const labels = new Map<number, string>();
+      values.forEach((value, col) => {
+        if (col > 0 && typeof value === "string" && ID_LABEL.test(value)) labels.set(col, value.trim());
+      });
       const cells: string[] = [];
-      for (let col = 1; col < values.length; col += 1) cells.push(cellText(values[col]));
+      for (let col = 1; col < values.length; col += 1) {
+        const header = labels.has(col) ? undefined : idColumns.get(col);
+        const text = cellText(values[col], labels.size > 0 || header !== undefined);
+        // The header in front ("Aadhaar: 1234…"), so lib/ai-mask.ts finds a value it knows only by its label.
+        cells.push(header && text ? `${header}: ${text}` : text);
+      }
+      if (isHeader) for (const [col, label] of labels) idColumns.set(col, label);
       if (cells.some((cell) => cell !== "")) lines.push(cells.join(" | "));
     });
     if (lines.length > 0) parts.push(`--- Sheet: ${sheet.name} ---\n${lines.join("\n")}`);
