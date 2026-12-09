@@ -45,11 +45,7 @@ async function workbookToText(buffer: Buffer): Promise<string> {
     const lines: string[] = [];
     // Columns whose header says phone or id ("Mobile", "Aadhaar"), by column, with that header.
     const idColumns = new Map<number, string>();
-    let lastRow = 0;
     sheet.eachRow({ includeEmpty: false }, (row) => {
-      // A blank row starts a new table with its own headers.
-      if (row.number > lastRow + 1) idColumns.clear();
-      lastRow = row.number;
       const values = row.values as ExcelJS.CellValue[];
       const filled = values.filter((value) => value !== null && value !== undefined && value !== "");
       // A header row is all words ("Nominee | Mobile | Aadhaar"), unlike "Mobile | 98765 43210".
@@ -60,12 +56,18 @@ async function workbookToText(buffer: Buffer): Promise<string> {
       });
       const cells: string[] = [];
       for (let col = 1; col < values.length; col += 1) {
-        const header = labels.has(col) ? undefined : idColumns.get(col);
+        // Not in a header row itself, which starts a new table.
+        const header = isHeader || labels.has(col) ? undefined : idColumns.get(col);
         const text = cellText(values[col], labels.size > 0 || header !== undefined);
         // The header in front ("Aadhaar: 1234…"), so lib/ai-mask.ts finds a value it knows only by its label.
         cells.push(header && text ? `${header}: ${text}` : text);
       }
-      if (isHeader) for (const [col, label] of labels) idColumns.set(col, label);
+      // A new header row starts a new table: its labels replace the old ones. Blank rows don't reset
+      // anything (CAMS / KARVY statements leave single blank rows inside a table).
+      if (isHeader) {
+        idColumns.clear();
+        for (const [col, label] of labels) idColumns.set(col, label);
+      }
       if (cells.some((cell) => cell !== "")) lines.push(cells.join(" | "));
     });
     if (lines.length > 0) parts.push(`--- Sheet: ${sheet.name} ---\n${lines.join("\n")}`);
