@@ -566,26 +566,35 @@ create index contacts_created_by_idx on public.contacts (created_by) where creat
 -- a section, a group or a tag. Deleted contacts never.
 create function public.visible_contact_ids(p_user uuid)
 returns setof uuid
-language sql
+language plpgsql
 stable
 as $function$
-  select c.id
-    from public.contacts c
-   where c.deleted_at is null
-     and (
-       c.created_by = p_user
-       or exists (
-         select 1
-           from public.user_access_grants g
-          where g.user_id = p_user
-            and (
-              g.contact_id = c.id
-              or g.section_id = c.section_id
-              or g.tag_hash = any (c.tag_hashes)
-              or g.group_id in (select cg.group_id from public.contact_groups cg where cg.contact_id = c.id)
-            )
-       )
-     )
+begin
+  -- Starts from the user's grants and uses the indexes on contacts (id, section_id,
+  -- tag_hashes, created_by) and contact_groups (group_id) instead of testing every
+  -- contact ("x is not null" lets each branch use the matching partial unique index on
+  -- user_access_grants). plpgsql keeps the plan between calls (migration 012).
+  return query
+    select c.id from public.contacts c
+     where c.created_by = p_user and c.deleted_at is null
+    union
+    select c.id from public.user_access_grants g
+      join public.contacts c on c.id = g.contact_id
+     where g.user_id = p_user and g.contact_id is not null and c.deleted_at is null
+    union
+    select c.id from public.user_access_grants g
+      join public.contacts c on c.section_id = g.section_id
+     where g.user_id = p_user and g.section_id is not null and c.deleted_at is null
+    union
+    select c.id from public.user_access_grants g
+      join public.contacts c on c.tag_hashes @> array[g.tag_hash]
+     where g.user_id = p_user and g.tag_hash is not null and c.deleted_at is null
+    union
+    select c.id from public.user_access_grants g
+      join public.contact_groups cg on cg.group_id = g.group_id
+      join public.contacts c on c.id = cg.contact_id
+     where g.user_id = p_user and g.group_id is not null and c.deleted_at is null;
+end;
 $function$;
 
 -- Row-level security (formerly azure/migrations/010_row_level_security.sql).
@@ -616,6 +625,9 @@ $$;
 
 -- The activity log is append-only (plan §8): the app can add and read, never change or erase.
 revoke update, delete, truncate on public.activity_log from crm_app;
+-- The key tables: the app reads them and adds a new key's fingerprint, nothing else (migration 012).
+revoke update, delete, truncate on public.encryption_keys from crm_app;
+revoke update, delete, truncate on public.backup_encryption_keys from crm_app;
 
 -- 2. Who is asking.
 create or replace function public.app_user() returns uuid
