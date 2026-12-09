@@ -47,13 +47,33 @@ async function workbookToText(buffer: Buffer): Promise<string> {
     const idColumns = new Map<number, string>();
     sheet.eachRow({ includeEmpty: false }, (row) => {
       const values = row.values as ExcelJS.CellValue[];
-      const filled = values.filter((value) => value !== null && value !== undefined && value !== "");
-      // A header row is all words ("Nominee | Mobile | Aadhaar"), unlike "Mobile | 98765 43210".
-      const isHeader = filled.length > 1 && filled.every((value) => typeof value === "string" && !/\d/.test(value));
-      const labels = new Map<number, string>();
+      const filled: Array<{ col: number; value: ExcelJS.CellValue; text: string }> = [];
       values.forEach((value, col) => {
-        if (col > 0 && typeof value === "string" && ID_LABEL.test(value)) labels.set(col, value.trim());
+        const text = col > 0 && value !== null && value !== undefined ? cellValueToString(value).trim() : "";
+        if (text) filled.push({ col, value, text });
       });
+      const labels = new Map<number, string>();
+      for (const { col, value, text } of filled) {
+        if (typeof value !== "number" && ID_LABEL.test(text)) labels.set(col, text);
+      }
+      // A header row ("Sr. No. | Name | Mobile | Folio No", "Value as on 30-11-2026"): mostly words, no
+      // numbers after the first column (a serial number may be one), and no id label with its value
+      // next to it, which is a label and value pair ("Mobile | 98765 43210", "Client Code | ZX9911").
+      const words = filled.filter(({ value, text }) => typeof value !== "number" && /\p{L}/u.test(text)).length;
+      // A value is a number or a code with digits ("ZX9911", "98765 43210"), not words ("Value as on 30-11-2026").
+      const looksLikeValue = ({ value, text }: { value: ExcelJS.CellValue; text: string }) =>
+        typeof value === "number" || (/\d/.test(text) && !/\p{L}{3,}/u.test(text));
+      const labelWithValue = filled.some(
+        ({ col }, index) => labels.has(col) && index + 1 < filled.length && looksLikeValue(filled[index + 1]),
+      );
+      const isHeader =
+        filled.length > 1 &&
+        words * 2 > filled.length &&
+        !filled.some(({ value }, index) => index > 0 && typeof value === "number") &&
+        !labelWithValue &&
+        // A row with digits under a column we already track is data ("1 | Rajesh | ABC1234 | …"); a serial
+        // number in the first cell doesn't count.
+        !filled.some(({ col, value, text }, index) => !(index === 0 && typeof value === "number") && idColumns.has(col) && /\d/.test(text));
       const cells: string[] = [];
       for (let col = 1; col < values.length; col += 1) {
         // Not in a header row itself, which starts a new table.
