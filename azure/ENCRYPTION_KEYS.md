@@ -150,7 +150,8 @@ older code (it does not read encrypted tags).
   (newest first), `node azure/register-keys.mjs` (registers backup key `v2`),
   restart. New backups use `v2`, old ones still read. After 30 days no kept
   backup needs `v1`: then remove it from the setting and delete the `v1` row
-  from `backup_encryption_keys` (the app refuses to start while a
+  from `backup_encryption_keys` **with the owner login** (`crm_app` may only
+  read and add key rows, migration 012) (the app refuses to start while a
   registered backup key is missing from the setting). Keep the old secret in
   the offline copy for as long as you keep any downloaded backup made with it.
 
