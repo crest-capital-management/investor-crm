@@ -15,6 +15,7 @@ const MIN_ROLE = {
   "backup.manage": "super_admin", // back up, download, upload, restore
   "security_log.view": "super_admin",
   "users.manage": "super_admin", // add logins, change roles, reset passwords, switch off, sign out everywhere
+  "contacts.erase": "super_admin", // erase a contact for good (a person asking to be forgotten)
 
   // Admin and up
   "contacts.export": "admin",

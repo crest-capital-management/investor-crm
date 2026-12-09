@@ -58,6 +58,7 @@ export const ACTIVITY_ACTIONS = [
   "contact.tags_change",
   "contact.score_set",
   "contact.delete",
+  "contact.erased",
   "contact.import",
   "contact.bulk_tags",
   "contact.bulk_update",
@@ -96,6 +97,8 @@ export const ACTIVITY_ACTIONS = [
   "broadcast.delete",
   // Settings
   "settings.update",
+  // Nightly retention job (lib/retention.ts)
+  "retention.run",
 ] as const;
 
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];

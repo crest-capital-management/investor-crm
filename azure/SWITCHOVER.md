@@ -45,6 +45,7 @@ CRON_TZ=Asia/Kolkata
 */5 * * * *  curl -fsS -X POST -H "Authorization: Bearer $SCHEDULER_SECRET" http://localhost:3002/api/broadcasts/trigger  >/dev/null
 0 10 * * *   curl -fsS -X POST -H "Authorization: Bearer $SCHEDULER_SECRET" http://localhost:3002/api/follow-ups/trigger  >/dev/null
 0 3 * * *    curl -fsS -X POST -H "Authorization: Bearer $SCHEDULER_SECRET" http://localhost:3002/api/backup/trigger      >/dev/null
+30 3 * * *   curl -fsS -X POST -H "Authorization: Bearer $SCHEDULER_SECRET" http://localhost:3002/api/retention/trigger   >/dev/null
 ```
 `SCHEDULER_SECRET` must be the server's value (put it in the crontab's environment or a root-only file; never in a world-readable script).
 

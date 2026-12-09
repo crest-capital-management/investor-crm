@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { reEraseAfterRestore } from "@/lib/contact-erasure";
 import { logActivitySafe } from "@/lib/activity";
 import { requireActionRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
@@ -155,7 +156,7 @@ export async function restoreFromBackup(
   name: string,
   confirmation: string,
   password: string,
-): Promise<{ counts?: Record<string, number>; safetyBackup?: string; error?: string }> {
+): Promise<{ counts?: Record<string, number>; safetyBackup?: string; warning?: string; error?: string }> {
   const { error: authError, userId } = await requireActionRole(minRole("backup.manage"));
   if (authError) return { error: "Unauthorized" };
   if (!isRestorableName(name)) return { error: "Unknown backup." };
@@ -198,15 +199,28 @@ export async function restoreFromBackup(
     };
   }
 
+  // Contacts erased since that backup came back with it: erase them again (lib/contact-erasure.ts).
+  // If any can't be, the nightly job tries again (lib/retention.ts).
+  let reErased = { erased: 0, failed: 0 };
+  try {
+    reErased = await reEraseAfterRestore(userId);
+  } catch (err) {
+    reErased.failed = -1; // the list itself could not be read
+    console.error("[restore] erased contacts could not be erased again:", err instanceof Error ? err.message : err);
+  }
+
   await logActivitySafe(userId, {
     action: "backup.restore",
     entityType: "backup",
     entityId: name,
-    details: { safetyBackup, exportedAt: backup.exportedAt, counts },
+    details: { safetyBackup, exportedAt: backup.exportedAt, counts, reErased },
   });
   if (UPLOADED_BACKUP_NAME.test(name)) {
     await removeBackupFiles([name]).catch(() => undefined);
   }
   revalidatePath("/", "layout");
-  return { counts, safetyBackup };
+  const warning = reErased.failed
+    ? "Some contacts that were erased for good came back with this backup and could not be erased again yet. The nightly job will try again; see the Security log."
+    : undefined;
+  return { counts, safetyBackup, ...(warning ? { warning } : {}) };
 }
