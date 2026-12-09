@@ -7,7 +7,8 @@ import { requireActionAuth, type Principal } from "@/lib/auth";
 import { dbAs } from "@/lib/db";
 import { encryptField, encryptJson } from "@/lib/encryption";
 import { withDecryptedAnalysis } from "@/lib/pii";
-import { analyzePortfolioUpdate, portfolioFileKind } from "@/lib/portfolio-analysis";
+import { analyzePortfolioUpdate, PDF_NOT_SUPPORTED, portfolioFileKind } from "@/lib/portfolio-analysis";
+import { loadAiAbout } from "@/lib/ai-context";
 import {
   MAX_PORTFOLIO_FILE_BYTES,
   PORTFOLIO_UPDATE_COLUMNS,
@@ -49,7 +50,8 @@ export async function preparePortfolioUpload(
   if (!size) return { error: "No file selected." };
   if (size > MAX_PORTFOLIO_FILE_BYTES) return { error: "File is too large. Please choose a file under 15MB." };
   const kind = portfolioFileKind(filename, null);
-  if (!kind || kind === "text") return { error: "Please choose a PDF, Excel (.xlsx) or CSV file." };
+  if (kind === "pdf") return { error: PDF_NOT_SUPPORTED };
+  if (!kind || kind === "text") return { error: "Please choose an Excel (.xlsx) or CSV file, or paste the text." };
 
   const contact = await findContact(principal, contactId.trim());
   if (!contact) return { error: "The contact could not be found." };
@@ -195,6 +197,7 @@ export async function analyzePortfolioUpdateById(
       mimeType: row.mime_type,
       previousAnalysis: previousRow?.analysis ?? null,
       previousLabel: previousRow ? (previousRow.title ?? previousRow.file_name) : null,
+      about: await loadAiAbout(row.contact_id),
     });
   } catch (err: unknown) {
     failure = err instanceof Error ? err.message : "The analysis failed.";

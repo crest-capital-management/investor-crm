@@ -1,5 +1,6 @@
-// scope: checked-by-caller: loadContactHistory is called only after canSeeContact (message-actions, score-actions).
+// scope: checked-by-caller: loadContactHistory and loadAiAbout are called only after canSeeContact.
 import { dbSystem } from "@/lib/db";
+import type { KnownPeople } from "@/lib/ai-mask";
 
 /**
  * What the AI features (message drafting, prospect scoring, chat summary) read
@@ -42,6 +43,15 @@ export async function loadContactHistory(contactId: string): Promise<ContactHist
     ),
   ]);
   return { messages, meetingNotes, followUps };
+}
+
+/** The contact's name and company, which lib/ai-mask.ts hides from the AI. */
+export async function loadAiAbout(contactId: string): Promise<KnownPeople> {
+  const row = await dbSystem.maybeOne<{ name: string | null; company: string | null }>(
+    "select name, company from public.contacts where id = $1",
+    [contactId],
+  );
+  return { contactName: row?.name ?? null, company: row?.company ?? null };
 }
 
 /** Collapses whitespace and cuts long text to `max` characters (adding "..."). */

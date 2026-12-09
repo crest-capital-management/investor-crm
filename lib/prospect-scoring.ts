@@ -106,7 +106,13 @@ Respond with ONLY one JSON object: {"score": integer 1-5, "reason": string}
 The reason is 2-3 short sentences naming the specific facts that drove the score (and what is missing, if relevant). No markdown. Write rupee amounts in the Indian number system (lakh and crore, e.g. ₹57,56,422 or ₹57.56 lakh), never millions or billions.`;
 
   const result = parseClaudeJson(
-    await askClaude({ prompt, effort: "low", jsonSchema: SCORE_SCHEMA, timeoutMs: SCORING_TIMEOUT_MS }),
+    await askClaude({
+      prompt,
+      about: { contactName: input.contact.name, company: input.contact.company },
+      effort: "low",
+      jsonSchema: SCORE_SCHEMA,
+      timeoutMs: SCORING_TIMEOUT_MS,
+    }),
   );
   const score = typeof result.score === "number" ? Math.round(result.score) : NaN;
   const reason = typeof result.reason === "string" ? result.reason.trim() : "";

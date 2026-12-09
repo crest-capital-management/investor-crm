@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { askClaude, parseClaudeJson } from "@/lib/claude";
+import type { KnownPeople } from "@/lib/ai-mask";
 import { cellValueToString } from "@/lib/parse-spreadsheet";
 import type { PortfolioAnalysis, PortfolioHolding } from "@/lib/portfolio-types";
 
@@ -19,6 +20,19 @@ export function portfolioFileKind(fileName: string, mimeType: string | null): Po
   return null;
 }
 
+// A row or column label saying its numbers are phones or ids, which lib/ai-mask.ts must still see as they are.
+const ID_LABEL = /\b(?:phone|mobile|mob|cell|tel|telephone|whatsapp|contact|aadhaa?r|uid|account|a\/c|acct|folio|client|demat|dp|bo|ucc)\b/i;
+
+/**
+ * A cell as text. Big whole numbers get Indian grouping (₹650 crore as
+ * "6,50,00,00,000"), so lib/ai-mask.ts never mistakes an amount for a phone;
+ * not in a row or column labelled as a phone or id, which must be hidden.
+ */
+function cellText(value: ExcelJS.CellValue, isId: boolean): string {
+  if (!isId && typeof value === "number" && Number.isInteger(value) && Math.abs(value) >= 1e9) return value.toLocaleString("en-IN");
+  return cellValueToString(value);
+}
+
 async function workbookToText(buffer: Buffer): Promise<string> {
   const workbook = new ExcelJS.Workbook();
   try {
@@ -29,10 +43,51 @@ async function workbookToText(buffer: Buffer): Promise<string> {
   const parts: string[] = [];
   for (const sheet of workbook.worksheets) {
     const lines: string[] = [];
+    // Columns whose header says phone or id ("Mobile", "Aadhaar"), by column, with that header.
+    const idColumns = new Map<number, string>();
     sheet.eachRow({ includeEmpty: false }, (row) => {
       const values = row.values as ExcelJS.CellValue[];
+      const filled: Array<{ col: number; value: ExcelJS.CellValue; text: string }> = [];
+      values.forEach((value, col) => {
+        const text = col > 0 && value !== null && value !== undefined ? cellValueToString(value).trim() : "";
+        if (text) filled.push({ col, value, text });
+      });
+      const labels = new Map<number, string>();
+      for (const { col, value, text } of filled) {
+        if (typeof value !== "number" && ID_LABEL.test(text)) labels.set(col, text);
+      }
+      // A header row ("Sr. No. | Name | Mobile | Folio No", "Value as on 30-11-2026"): mostly words, no
+      // numbers after the first column (a serial number may be one), and no id label with its value
+      // next to it, which is a label and value pair ("Mobile | 98765 43210", "Client Code | ZX9911").
+      const words = filled.filter(({ value, text }) => typeof value !== "number" && /\p{L}/u.test(text)).length;
+      // A value is a number or a code with digits ("ZX9911", "98765 43210"), not words ("Value as on 30-11-2026").
+      const looksLikeValue = ({ value, text }: { value: ExcelJS.CellValue; text: string }) =>
+        typeof value === "number" || (/\d/.test(text) && !/\p{L}{3,}/u.test(text));
+      const labelWithValue = filled.some(
+        ({ col }, index) => labels.has(col) && index + 1 < filled.length && looksLikeValue(filled[index + 1]),
+      );
+      const isHeader =
+        filled.length > 1 &&
+        words * 2 > filled.length &&
+        !filled.some(({ value }, index) => index > 0 && typeof value === "number") &&
+        !labelWithValue &&
+        // A row with digits under a column we already track is data ("1 | Rajesh | ABC1234 | …"); a serial
+        // number in the first cell doesn't count.
+        !filled.some(({ col, value, text }, index) => !(index === 0 && typeof value === "number") && idColumns.has(col) && /\d/.test(text));
       const cells: string[] = [];
-      for (let col = 1; col < values.length; col += 1) cells.push(cellValueToString(values[col]));
+      for (let col = 1; col < values.length; col += 1) {
+        // Not in a header row itself, which starts a new table.
+        const header = isHeader || labels.has(col) ? undefined : idColumns.get(col);
+        const text = cellText(values[col], labels.size > 0 || header !== undefined);
+        // The header in front ("Aadhaar: 1234…"), so lib/ai-mask.ts finds a value it knows only by its label.
+        cells.push(header && text ? `${header}: ${text}` : text);
+      }
+      // A new header row starts a new table: its labels replace the old ones. Blank rows don't reset
+      // anything (CAMS / KARVY statements leave single blank rows inside a table).
+      if (isHeader) {
+        idColumns.clear();
+        for (const [col, label] of labels) idColumns.set(col, label);
+      }
       if (cells.some((cell) => cell !== "")) lines.push(cells.join(" | "));
     });
     if (lines.length > 0) parts.push(`--- Sheet: ${sheet.name} ---\n${lines.join("\n")}`);
@@ -107,10 +162,15 @@ function parseAnalysis(raw: string, hasPrevious: boolean): PortfolioAnalysis {
   };
 }
 
+/** Shown for a PDF: the server can't read a PDF's text, so it couldn't hide the personal details in it. */
+export const PDF_NOT_SUPPORTED =
+  "PDF statements can't be read by the AI any more (personal details in them can't be hidden). Please upload the Excel or CSV version, or paste the text.";
+
 /**
  * Reads a portfolio / investor update and extracts AUM, returns, the top 5
  * gainers and bottom 5 losers, plus how it compares with the previous update.
- * PDFs go to Claude directly; Excel and CSV are flattened to text first.
+ * Excel and CSV are flattened to text here; askClaude hides the personal
+ * details in it (lib/ai-mask.ts) before it is sent. PDFs are not sent.
  */
 export async function analyzePortfolioUpdate(args: {
   buffer: Buffer;
@@ -118,9 +178,12 @@ export async function analyzePortfolioUpdate(args: {
   mimeType: string | null;
   previousAnalysis: PortfolioAnalysis | null;
   previousLabel: string | null;
+  /** The contact the statement belongs to: their name and company are hidden. */
+  about: KnownPeople;
 }): Promise<PortfolioAnalysis> {
   const kind = portfolioFileKind(args.fileName, args.mimeType);
-  if (!kind) throw new Error("Unsupported file type. Please use PDF, Excel (.xlsx) or CSV.");
+  if (kind === "pdf") throw new Error(PDF_NOT_SUPPORTED);
+  if (!kind) throw new Error("Unsupported file type. Please use Excel (.xlsx) or CSV, or paste the text.");
 
   const previous = args.previousAnalysis
     ? `\n\nPREVIOUS UPDATE (${args.previousLabel ?? "earlier"}) extracted figures, for comparison:\n${JSON.stringify({
@@ -129,7 +192,7 @@ export async function analyzePortfolioUpdate(args: {
       })}`
     : "";
 
-  const instructions = `You are an analyst assistant for CREST Capital Management's investor CRM. The attached material is an investor or portfolio update. Extract the key figures exactly as stated. NEVER invent or estimate a number: if a figure is not in the document, use null.
+  const instructions = `You are an analyst assistant for CREST Capital Management's investor CRM. The document below is an investor or portfolio update. Extract the key figures exactly as stated. NEVER invent or estimate a number: if a figure is not in the document, use null.
 
 Respond with ONLY one JSON object in this shape:
 {
@@ -143,16 +206,14 @@ Respond with ONLY one JSON object in this shape:
 }
 Gainers and losers must come from the holdings/stocks listed in the document, ranked by their stated return. If the document has no holdings-level returns, return empty arrays. If the document does not print a ticker, give the NSE trading symbol only when you are certain of it for that exact listed company; otherwise null. Never guess a ticker for ETFs or funds you are unsure of. When you write rupee amounts in text fields ("display", "detail", "summary", "notes"), use the Indian number system (lakh and crore grouping, e.g. ₹57,56,422 or ₹57.56 lakh), never millions or billions; keep the "value" number field a plain number.${previous}`;
 
-  let prompt = instructions;
-  if (kind !== "pdf") {
-    const text = kind === "xlsx" ? await workbookToText(args.buffer) : args.buffer.toString("utf8");
-    if (!text.trim()) throw new Error("The file is empty.");
-    prompt = `${instructions}\n\nDOCUMENT CONTENT:\n${text.slice(0, MAX_TEXT_CHARS)}`;
-  }
+  const text = kind === "xlsx" ? await workbookToText(args.buffer) : args.buffer.toString("utf8");
+  if (!text.trim()) throw new Error("The file is empty.");
+  const prompt = `${instructions}\n\nDOCUMENT CONTENT:\n${text.slice(0, MAX_TEXT_CHARS)}`;
 
   const generated = await askClaude({
     prompt,
-    pdf: kind === "pdf" ? args.buffer : undefined,
+    about: args.about,
+    json: true,
     effort: "medium",
     timeoutMs: ANALYSIS_TIMEOUT_MS,
   });

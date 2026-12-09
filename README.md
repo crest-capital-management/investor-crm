@@ -8,7 +8,7 @@ Live at https://investor-crm.crest-capital.com (Azure server, behind nginx, app 
 
 - **Contacts**: create, edit, search, soft-delete; tags, custom groups and sections (tabs); CSV/Excel import with column mapping and duplicate checks; bulk update from a spreadsheet; CSV/Excel export.
 - **Investors** (`/investors`): pipeline view of investor-tagged contacts, with "going quiet" tracking.
-- **Contact / investor detail**: meeting notes (typed or voice note → transcript), follow-ups with AI suggestions, full WhatsApp chat with replies and media, AI chat summary, AI message drafting, prospect score, portfolio updates with AI analysis.
+- **Contact / investor detail**: meeting notes, follow-ups with AI suggestions, full WhatsApp chat with replies and media, AI chat summary, AI message drafting, prospect score, portfolio updates with AI analysis.
 - **WhatsApp (Meta Cloud API, direct, Coexistence mode)**: inbound webhook with delivery statuses, broadcasts (group/tag/manual targeting, scheduling, per-recipient results, retry failed), templates synced from Meta, unread inbox and unknown numbers, PDF auto-reply to a template button.
 - **Dashboard**: KPIs, follow-up trend, tag distribution, upcoming follow-ups.
 - **My Profile / settings**: change your password, daily reminder email, backups (encrypted download, stored nightly backups, restore with password confirmation).
@@ -24,7 +24,7 @@ Live at https://investor-crm.crest-capital.com (Azure server, behind nginx, app 
 | Login | NextAuth (credentials): password, then a 6-digit code by email (`app/login/actions.ts`, `lib/login-codes.ts`); accounts in `crm_users`; sessions checked in `proxy.ts` and `lib/auth.ts` (`lib/session.ts`) |
 | Encryption | Field encryption in `lib/encryption.ts`, decrypted automatically on read in `lib/db.ts`; key from `PII_ENCRYPTION_SECRET_KEY` (`azure/ENCRYPTION_KEYS.md`) |
 | Files | Azure Blob Storage (`lib/storage.ts`), private containers with short-lived signed links |
-| AI | Claude (`@anthropic-ai/sdk`, `lib/claude.ts`); Gemini only for voice-note transcription (`lib/gemini.ts`) |
+| AI | Claude (`@anthropic-ai/sdk`, `lib/claude.ts`); every prompt goes through `lib/ai-mask.ts`, which hides names, companies, phones, emails, PAN and account numbers and puts them back in the answer |
 | Email | Brevo, with Resend as fallback (`lib/resend.ts`) |
 
 ## Database

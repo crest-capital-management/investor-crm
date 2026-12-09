@@ -58,12 +58,12 @@ export async function draftMessage(input: DraftInput): Promise<string> {
   const prompt = `You write WhatsApp messages for CREST Capital Management, an Indian investment advisory / PMS / family-office firm. Today's date is ${input.todayIsoDate}.
 
 Write ONE message from the CREST team to this contact. Style: warm and short, like a personal note from a person who knows them, not a marketing blast.
-- 2 to 4 sentences, under 90 words. Address them by first name.
+- 2 to 4 sentences, under 90 words. Address them by first name, written as [FIRST_NAME].
 - Mention their situation naturally (their tag or company, and the last conversation if there is one) so it clearly isn't generic.
 - If the contact's last message was a question or request that is still unanswered, acknowledge it. Do not promise anything the facts below don't support.
 - End with one clear, low-pressure next step (for example a short call, or asking if they'd like an update).
 - Use ONLY the facts below. Never invent facts, figures, meetings or past conversations. If very little is known, write a light, friendly check-in.
-- Never promise or predict investment returns or performance. No emojis, no markdown, no hashtags, no subject line, no placeholders like [Name].
+- Never promise or predict investment returns or performance. No emojis, no markdown, no hashtags, no subject line.
 - Write rupee amounts in the Indian number system (lakh and crore, e.g. ₹57,56,422 or ₹57.56 lakh), never millions or billions.
 - Do not sign off with a name.
 
@@ -85,7 +85,13 @@ ${openFollowUps || "(none)"}
 Respond with ONLY one JSON object: {"message": string}`;
 
   const result = parseClaudeJson(
-    await askClaude({ prompt, effort: "low", jsonSchema: DRAFT_SCHEMA, timeoutMs: DRAFT_TIMEOUT_MS }),
+    await askClaude({
+      prompt,
+      about: { contactName: input.contact.name, company: input.contact.company },
+      effort: "low",
+      jsonSchema: DRAFT_SCHEMA,
+      timeoutMs: DRAFT_TIMEOUT_MS,
+    }),
   );
   const message = typeof result.message === "string" ? result.message.trim() : "";
   if (!message) throw new Error("The AI returned an unexpected response format.");

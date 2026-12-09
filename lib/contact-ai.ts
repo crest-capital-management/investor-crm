@@ -1,5 +1,6 @@
 import { askClaude, parseClaudeJson } from "@/lib/claude";
 import { chronological, isInbound } from "@/lib/ai-context";
+import type { KnownPeople } from "@/lib/ai-mask";
 
 export type ChatMessageForSummary = {
   direction: string;
@@ -22,7 +23,7 @@ function formatHistory(messages: ChatMessageForSummary[]) {
  * Generates an AI summary of a contact's WhatsApp conversation history.
  * At most 2 short sentences (under 40 words total), with an optional next step.
  */
-export async function generateChatSummary(messages: ChatMessageForSummary[]): Promise<string> {
+export async function generateChatSummary(messages: ChatMessageForSummary[], about: KnownPeople): Promise<string> {
   if (!messages || messages.length === 0) {
     throw new Error("No messages provided to summarize.");
   }
@@ -33,7 +34,7 @@ Summarize this WhatsApp conversation in at most 2 short sentences (under 40 word
 WhatsApp Conversation History:
 ${formatHistory(messages)}`;
 
-  return askClaude({ prompt, effort: "low" });
+  return askClaude({ prompt, about, effort: "low" });
 }
 
 export type MeetingNoteForFollowUp = {
@@ -65,6 +66,7 @@ export async function generateFollowUpSuggestion(
   messages: ChatMessageForSummary[],
   meetingNotes: MeetingNoteForFollowUp[],
   todayIsoDate: string,
+  about: KnownPeople,
 ): Promise<FollowUpSuggestion> {
   if (messages.length === 0 && meetingNotes.length === 0) {
     throw new Error("No WhatsApp history or meeting notes to work from.");
@@ -90,7 +92,7 @@ ${formattedNotes}
 Answer with JSON. If no follow-up is needed: needed = false, due_date = null, message = null.
 If one is needed: needed = true, due_date = a real calendar date on or after ${todayIsoDate} in YYYY-MM-DD format, message = a short, specific follow-up action under 25 words.`;
 
-  const result = parseClaudeJson(await askClaude({ prompt, effort: "low", jsonSchema: FOLLOW_UP_SCHEMA }));
+  const result = parseClaudeJson(await askClaude({ prompt, about, effort: "low", jsonSchema: FOLLOW_UP_SCHEMA }));
 
   if (result.needed === false) return { needed: false };
 

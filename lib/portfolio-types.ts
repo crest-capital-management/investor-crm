@@ -38,5 +38,6 @@ export type PortfolioUpdate = Partial<Attribution> & {
 /** Who added an update is included (portfolio_updates.created_by; admin hierarchy step 2). */
 export const PORTFOLIO_UPDATE_COLUMNS = `id, title, file_name, mime_type, size_bytes, source, analysis, analysis_status, analysis_error, as_of_date, created_at, ${attributionColumns("portfolio_updates.created_by")}`;
 
-export const PORTFOLIO_ACCEPTED_EXTENSIONS = [".pdf", ".xlsx", ".csv"];
+// No PDFs: their text can't be read here, so personal details in them couldn't be hidden from the AI.
+export const PORTFOLIO_ACCEPTED_EXTENSIONS = [".xlsx", ".csv"];
 export const MAX_PORTFOLIO_FILE_BYTES = 15 * 1024 * 1024;
