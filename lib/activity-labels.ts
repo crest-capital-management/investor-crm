@@ -35,6 +35,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "contact.tags_change": "Tags changed",
   "contact.score_set": "Score set",
   "contact.delete": "Contact deleted",
+  "contact.erased": "Contact erased for good",
   "note.create": "Meeting note added",
   "note.update": "Meeting note edited",
   "note.delete": "Meeting note deleted",
@@ -68,4 +69,5 @@ export const ACTION_LABELS: Record<string, string> = {
   "broadcast.schedule": "Broadcast scheduled",
   "broadcast.delete": "Broadcast deleted",
   "settings.update": "Settings changed",
+  "retention.run": "Old data removed (nightly)",
 };

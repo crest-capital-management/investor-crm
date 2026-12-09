@@ -236,6 +236,35 @@ export async function removePortfolioFile(path: string): Promise<void> {
   await container(PORTFOLIO_BUCKET).getBlockBlobClient(path).deleteIfExists();
 }
 
+/** A file received from WhatsApp (lib/inbound-media.ts): it belongs to one message only. */
+export function isInboundMediaPath(path: string): boolean {
+  return path.startsWith("inbound/");
+}
+
+/** Deletes stored files by their storage path; returns how many were there. */
+export async function removeStoredFiles(bucket: typeof WHATSAPP_MEDIA_BUCKET | typeof PORTFOLIO_BUCKET, paths: string[]): Promise<number> {
+  const files = container(bucket);
+  const results = await Promise.all(paths.map((path) => files.getBlockBlobClient(path).deleteIfExists()));
+  return results.filter((result) => result.succeeded).length;
+}
+
+/**
+ * Deletes every file a contact's uploads left under "<contact id>/" in the
+ * WhatsApp and portfolio containers (newUploadPath), including any that no
+ * row points at any more. Returns how many were removed.
+ */
+export async function removeContactFolders(contactId: string): Promise<number> {
+  let removed = 0;
+  for (const name of [WHATSAPP_MEDIA_BUCKET, PORTFOLIO_BUCKET]) {
+    const files = container(name);
+    if (!(await files.exists())) continue;
+    for await (const blob of files.listBlobsFlat({ prefix: `${contactId}/` })) {
+      if ((await files.getBlockBlobClient(blob.name).deleteIfExists()).succeeded) removed += 1;
+    }
+  }
+  return removed;
+}
+
 export type StoredFile = { name: string; bytes: number };
 
 /** Saves (or replaces) one backup file (encrypted, lib/backup-encryption.ts) in the private backups container, creating it on first use. */

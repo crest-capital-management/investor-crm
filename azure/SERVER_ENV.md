@@ -54,4 +54,5 @@ Keep an offline copy of both values: if they are lost, the encrypted data is los
 - **Scheduled jobs** (were Netlify functions): a cron/timer that sends `POST` with header `Authorization: Bearer <SCHEDULER_SECRET>` to
   - `/api/broadcasts/trigger` every 5 minutes,
   - `/api/follow-ups/trigger` daily at 10:00 IST,
-  - `/api/backup/trigger` daily at 03:00 IST.
+  - `/api/backup/trigger` daily at 03:00 IST,
+  - `/api/retention/trigger` daily at 03:30 IST, after the backup (removes expired data, VAPT package 11; see `azure/GO_LIVE_RETENTION.md`).

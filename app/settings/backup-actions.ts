@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { reEraseInRestore, removeErasedFiles, type FilesToRemove } from "@/lib/contact-erasure";
 import { logActivitySafe } from "@/lib/activity";
 import { requireActionRole } from "@/lib/auth";
 import { minRole } from "@/lib/permissions";
@@ -183,8 +184,18 @@ export async function restoreFromBackup(
   }
 
   let counts: Record<string, number>;
+  // Contacts erased since that backup came back with it: erased again in the same transaction
+  // (lib/contact-erasure.ts), so they are never live; if that fails, nothing is restored.
+  let reErased = { erased: 0, unlinked: 0 };
+  let reErasedFiles = null as FilesToRemove | null; // set inside the transaction
   try {
-    counts = await replaceAllData(backup);
+    counts = await replaceAllData(backup, {
+      beforeCommit: async (tx) => {
+        const result = await reEraseInRestore(tx, userId);
+        reErased = { erased: result.erased, unlinked: result.unlinked };
+        reErasedFiles = result.files;
+      },
+    });
   } catch (err) {
     await logActivitySafe(userId, {
       action: "backup.restore",
@@ -198,11 +209,14 @@ export async function restoreFromBackup(
     };
   }
 
+  // Their files (a restore brings back rows, not files; anything left is queued for the nightly job).
+  if (reErasedFiles) await removeErasedFiles(reErasedFiles).catch(() => undefined);
+
   await logActivitySafe(userId, {
     action: "backup.restore",
     entityType: "backup",
     entityId: name,
-    details: { safetyBackup, exportedAt: backup.exportedAt, counts },
+    details: { safetyBackup, exportedAt: backup.exportedAt, counts, reErased },
   });
   if (UPLOADED_BACKUP_NAME.test(name)) {
     await removeBackupFiles([name]).catch(() => undefined);

@@ -16,6 +16,7 @@ import { FollowUpsSection } from "@/components/contact-detail-sections/follow-up
 import { MeetingNotesSection } from "@/components/contact-detail-sections/meeting-notes-section";
 import { ContactChat } from "@/components/contact-detail-sections/contact-chat";
 import { ContactHistoryCard } from "@/components/contact-detail-sections/contact-history-card";
+import { ContactEraseCard } from "@/components/contact-detail-sections/contact-erase-card";
 import { ContactAccessCard } from "@/components/contact-detail-sections/contact-access-card";
 import type { ContactHistoryEntry } from "@/lib/contact-queries";
 import { EMPTY_PROSPECT_SCORE, type ProspectScore } from "@/lib/prospect-score-types";
@@ -47,6 +48,8 @@ type ContactDetailProps = {
   history?: ContactHistoryEntry[] | null;
   /** Show the Access card (admins and super admins). */
   canManageAccess?: boolean;
+  /** Show "Erase permanently" (super admins). */
+  canErase?: boolean;
 };
 
 /**
@@ -74,6 +77,7 @@ export function ContactDetail({
   section = null,
   history = null,
   canManageAccess = false,
+  canErase = false,
 }: ContactDetailProps) {
   const isInvestor = variant === "investor";
 
@@ -108,6 +112,8 @@ export function ContactDetail({
           <ProspectScoreSection contactId={contact.id} initialScore={initialProspectScore} error={prospectScoreError} />
 
           {history && <ContactHistoryCard history={history} />}
+
+          {canErase && <ContactEraseCard contactId={contact.id} contactName={contact.name} contactPhone={contact.phone} />}
         </div>
         <div className="min-w-0 space-y-4">
           <FollowUpsSection

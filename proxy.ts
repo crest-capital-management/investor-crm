@@ -13,7 +13,7 @@ const PROTECTED_ROUTE =
  * Meta app secret; the scheduled jobs send SCHEDULER_SECRET). Every other API
  * route needs a current session here, and checks it again itself.
  */
-const PUBLIC_API = /^\/api\/(?:auth\/|whatsapp\/webhook$|(?:backup|broadcasts|follow-ups)\/trigger$)/;
+const PUBLIC_API = /^\/api\/(?:auth\/|whatsapp\/webhook$|(?:backup|broadcasts|follow-ups|retention)\/trigger$)/;
 
 /**
  * API routes that need more than a session (admin-hierarchy-plan.md §5). The

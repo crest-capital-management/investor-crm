@@ -108,7 +108,12 @@ class DryRunFinished extends Error {
  */
 export async function replaceAllData(
   backup: ParsedBackup,
-  options: { dryRun?: boolean; inspect?: (tx: Queryable) => Promise<void> } = {},
+  options: {
+    dryRun?: boolean;
+    inspect?: (tx: Queryable) => Promise<void>;
+    /** Last step inside the transaction, after the counts are checked: if it throws, nothing is restored. */
+    beforeCommit?: (tx: Queryable) => Promise<void>;
+  } = {},
 ): Promise<Record<string, number>> {
   try {
     return await dbSystem.tx(async (tx) => {
@@ -207,6 +212,7 @@ export async function replaceAllData(
         counts[table] = n;
       }
 
+      if (options.beforeCommit) await options.beforeCommit(tx);
       // Testing only: look at the restored data before it is rolled back.
       if (options.inspect) await options.inspect(tx);
       if (options.dryRun) throw new DryRunFinished(counts);

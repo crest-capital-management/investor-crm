@@ -14,7 +14,7 @@ import { clearLoginFailures, isLoginBlocked, recordLoginFailure } from "@/lib/lo
 export async function confirmPassword(
   userId: string,
   password: string,
-  purpose: "restore" | "password_change",
+  purpose: "restore" | "password_change" | "erase",
 ): Promise<string | null> {
   if (!password) return "Enter your password to confirm.";
 

@@ -106,6 +106,8 @@ export type ContactDetailData = {
   history: ContactHistoryEntry[] | null;
   /** Shows the Access card (which users can see the contact): admins and super admins. */
   canManageAccess: boolean;
+  /** Shows "Erase permanently": super admins. */
+  canErase: boolean;
 };
 
 /**
@@ -195,5 +197,6 @@ export async function loadContactDetail(id: string, principal: Principal): Promi
     initialUnreadCount: unreadCounts[contact.id] ?? 0,
     history,
     canManageAccess: can(principal.role, "access.manage"),
+    canErase: can(principal.role, "contacts.erase"),
   };
 }
