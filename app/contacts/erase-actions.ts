@@ -23,20 +23,26 @@ export async function eraseContact(
   const { error: authError, userId } = await requireActionRole(minRole("contacts.erase"));
   if (authError) return { error: "Unauthorized" };
   if (hasInvalidId(contactId)) return { error: INVALID_ID_ERROR };
+  if (typeof typedName !== "string" || typeof password !== "string") return { error: "Invalid request." };
 
-  const contact = await dbSystem.maybeOne<{ name: string | null; phone: string | null }>(
-    "select name, phone from public.contacts where id = $1",
-    [contactId],
-  );
-  if (!contact) return { error: "The contact could not be found." };
-  // The name, or the phone for a contact without one (the same rule as the dialog).
-  const expected = (contact.name?.trim() || contact.phone?.trim() || "").replace(/\s+/g, " ");
-  if (!expected || typedName.trim().replace(/\s+/g, " ").toLowerCase() !== expected.toLowerCase()) {
-    return { error: "Type the contact's name exactly as shown to confirm." };
+  try {
+    const contact = await dbSystem.maybeOne<{ name: string | null; phone: string | null }>(
+      "select name, phone from public.contacts where id = $1",
+      [contactId],
+    );
+    if (!contact) return { error: "The contact could not be found." };
+    // The name, or the phone for a contact without one (the same rule as the dialog).
+    const expected = (contact.name?.trim() || contact.phone?.trim() || "").replace(/\s+/g, " ");
+    if (!expected || typedName.trim().replace(/\s+/g, " ").toLowerCase() !== expected.toLowerCase()) {
+      return { error: "Type the contact's name exactly as shown to confirm." };
+    }
+    // The password again: an open session alone isn't enough to erase someone.
+    const passwordProblem = await confirmPassword(userId, password, "erase");
+    if (passwordProblem) return { error: passwordProblem };
+  } catch (err) {
+    console.error("[erase] check failed:", err instanceof Error ? err.message : err);
+    return { error: "Something went wrong. Nothing was changed; try again." };
   }
-  // The password again: an open session alone isn't enough to erase someone.
-  const passwordProblem = await confirmPassword(userId, password, "erase");
-  if (passwordProblem) return { error: passwordProblem };
 
   let counts: ErasureCounts | null;
   try {

@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { Loader2, ShieldX } from "lucide-react";
 
 import { eraseContact } from "@/app/contacts/erase-actions";
-import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,12 +31,13 @@ export function ContactEraseCard({
   contactPhone: string;
 }) {
   const pathname = usePathname();
-  const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [password, setPassword] = useState("");
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set once erased with files storage couldn't remove yet: shown before leaving the page.
+  const [filesPending, setFilesPending] = useState<number | null>(null);
   const confirmWith = (contactName?.trim() || contactPhone?.trim() || "").replace(/\s+/g, " ");
   // Same rule as the server: spaces and capitals don't matter.
   const matches = typed.trim().replace(/\s+/g, " ").toLowerCase() === confirmWith.toLowerCase();
@@ -48,21 +48,35 @@ export function ContactEraseCard({
     setError(null);
   }
 
+  // Back to the list this contact was opened from. A full load: the page being left shows a
+  // contact that no longer exists, and router.push didn't leave it after the action.
+  function leave() {
+    window.location.assign(pathname.startsWith("/investors") ? "/investors" : "/contacts");
+  }
+
   async function erase() {
     setWorking(true);
     setError(null);
-    const result = await eraseContact(contactId, typed, password);
-    setWorking(false);
+    let result: Awaited<ReturnType<typeof eraseContact>>;
+    try {
+      result = await eraseContact(contactId, typed, password);
+    } catch {
+      setWorking(false);
+      setError("No answer from the server, so it is not known whether the contact was erased. Reload the page to check.");
+      return;
+    }
     if ("error" in result) {
+      setWorking(false);
       setError(result.error);
       return;
     }
-    if (result.counts.files === null) toast("Contact erased. Its stored files could not be removed; see the server log.", "error");
-    else toast("Contact erased for good.");
-    setOpen(false);
-    // Back to the list this contact was opened from. A full load: the page being left shows a
-    // contact that no longer exists, and router.push didn't leave it after the action.
-    window.location.assign(pathname.startsWith("/investors") ? "/investors" : "/contacts");
+    if (result.counts.filesPending > 0) {
+      // Erased; the message stays until the user leaves (a toast would be lost in the full load).
+      setWorking(false);
+      setFilesPending(result.counts.filesPending);
+      return;
+    }
+    leave();
   }
 
   return (
@@ -83,6 +97,7 @@ export function ContactEraseCard({
         open={open}
         onOpenChange={(next) => {
           if (working) return;
+          if (filesPending !== null) return leave();
           if (!next) reset();
           setOpen(next);
         }}
@@ -97,6 +112,19 @@ export function ContactEraseCard({
             </DialogDescription>
           </DialogHeader>
 
+          {filesPending !== null ? (
+            <div className="space-y-3">
+              <p className="text-sm">
+                The contact is erased. {filesPending} stored file{filesPending === 1 ? "" : "s"} could not be removed yet
+                (storage did not answer); the nightly job will remove {filesPending === 1 ? "it" : "them"}.
+              </p>
+              <DialogFooter>
+                <Button type="button" onClick={leave}>
+                  Back to the list
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
           <form
             className="space-y-3"
             onSubmit={(event) => {
@@ -143,6 +171,7 @@ export function ContactEraseCard({
               </Button>
             </DialogFooter>
           </form>
+          )}
         </DialogContent>
       </Dialog>
     </section>

@@ -146,7 +146,6 @@ export function RestoreBackup() {
       return;
     }
     toast("Backup restored. Your previous data was saved as a safety backup.");
-    if (result.warning) window.alert(result.warning);
     // Reload so every page shows the restored data.
     window.location.reload();
   }

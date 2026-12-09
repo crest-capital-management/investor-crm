@@ -497,11 +497,14 @@ language plpgsql
 as $function$
 begin
   if coalesce(current_setting('app.activity_log_retention', true), '') = 'on' then
-    -- An allowed update must keep the new row (returning the old one would silently undo it).
-    if tg_op = 'UPDATE' then
+    if tg_op = 'DELETE' then
+      return old;
+    end if;
+    -- An update may only empty `details` (forget_contact_in_activity_log): who did what, and
+    -- when, can't be rewritten. It keeps the new row (returning the old one would undo it).
+    if tg_op = 'UPDATE' and new.details is null and (to_jsonb(new) - 'details') = (to_jsonb(old) - 'details') then
       return new;
     end if;
-    return old;
   end if;
   raise exception 'activity_log is append-only (% refused)', tg_op;
 end;
@@ -689,7 +692,18 @@ create policy user_access_grants_write on public.user_access_grants for all to c
 -- or blank entries in the activity log (fixed periods, owner rights).
 create table if not exists public.erased_contacts (
   contact_id uuid primary key,
-  erased_at  timestamp with time zone not null default now()
+  erased_at  timestamp with time zone not null default now(),
+  -- The phone hash (not the number): a restore can bring back unlinked messages from it.
+  phone_hash text
+);
+
+-- Files an erasure couldn't remove (storage unreachable); the nightly job tries again.
+-- bucket 'contact-folders' with path = the contact id stands for that contact's upload folders.
+create table if not exists public.erasure_pending_files (
+  bucket   text not null,
+  path     text not null,
+  added_at timestamp with time zone not null default now(),
+  primary key (bucket, path)
 );
 
 -- Erasing finds a contact's entries by entity_id too.
@@ -719,12 +733,12 @@ begin
   perform set_config('app.activity_log_retention', 'on', true);
 
   delete from public.activity_log
-   where action = 'contact.view' and occurred_at < now() - interval '6 months';
+   where action = 'contact.view' and outcome = 'success' and occurred_at < now() - interval '6 months';
   get diagnostics n = row_count;
   kind := 'contact_views'; removed := n; return next;
 
   delete from public.activity_log
-   where action <> 'contact.view' and not public.activity_is_security(action, outcome)
+   where not (action = 'contact.view' and outcome = 'success') and not public.activity_is_security(action, outcome)
      and occurred_at < now() - interval '1 year';
   get diagnostics n = row_count;
   kind := 'other'; removed := n; return next;
@@ -747,15 +761,19 @@ as $function$
 declare
   n bigint;
 begin
-  -- Only for a contact that is gone (erasing deletes the row first, in the same transaction):
-  -- the app can't use this to blank the history of a live contact.
+  -- Only for an erased contact (erasing deletes the row and records the id first, in the same
+  -- transaction): the app can't use this to blank the history of a live contact, or of a
+  -- login, group or anything else with that id.
+  if not exists (select 1 from public.erased_contacts where contact_id = p_contact) then
+    raise exception 'contact % was not erased', p_contact;
+  end if;
   if exists (select 1 from public.contacts where id = p_contact) then
     raise exception 'contact % still exists; erase it first', p_contact;
   end if;
   perform set_config('app.activity_log_retention', 'on', true);
   update public.activity_log
      set details = null
-   where (contact_id = p_contact or entity_id = p_contact::text) and details is not null
+   where (contact_id = p_contact or (entity_type = 'contact' and entity_id = p_contact::text)) and details is not null
      and action <> 'contact.erased';  -- an earlier erasure's counts hold nothing personal
   get diagnostics n = row_count;
   perform set_config('app.activity_log_retention', 'off', true);
@@ -769,7 +787,11 @@ revoke all on function public.forget_contact_in_activity_log(uuid) from public;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'crm_app') then
-    grant select, insert, delete on public.erased_contacts to crm_app;
+    -- Kept for good: the app can add ids but never change or remove them.
+    grant select, insert on public.erased_contacts to crm_app;
+    revoke update, delete, truncate on public.erased_contacts from crm_app;
+    grant select, insert, delete on public.erasure_pending_files to crm_app;
+    revoke update, truncate on public.erasure_pending_files from crm_app;
     grant execute on function public.purge_activity_log() to crm_app;
     grant execute on function public.forget_contact_in_activity_log(uuid) to crm_app;
   end if;

@@ -1,7 +1,7 @@
 // scope: system: the nightly retention job runs for no person and works on every contact.
 import { dbSystem } from "@/lib/db";
 import { logActivitySafe } from "@/lib/activity";
-import { eraseContactData, reEraseAfterRestore } from "@/lib/contact-erasure";
+import { eraseContactData, reEraseAfterRestore, retryPendingFiles } from "@/lib/contact-erasure";
 import { isInboundMediaPath, mediaStoragePathFromUrl, PORTFOLIO_BUCKET, removeStoredFiles, WHATSAPP_MEDIA_BUCKET } from "@/lib/storage";
 
 /**
@@ -13,8 +13,10 @@ import { isInboundMediaPath, mediaStoragePathFromUrl, PORTFOLIO_BUCKET, removeSt
  * - Deleted messages, notes, follow-ups, portfolio updates, broadcasts,
  *   templates and groups: removed 30 days after they were deleted (with a
  *   received WhatsApp file or a portfolio file).
- * - Erased contacts that came back (a restore) are erased again
- *   (reEraseAfterRestore), in case that failed straight after the restore.
+ * - Erased contacts that exist again are erased again (reEraseAfterRestore;
+ *   a restore does this itself, so this is only a safety net).
+ * - Files an erasure couldn't remove from storage are tried again
+ *   (retryPendingFiles).
  * - Activity log: purge_activity_log() (migration 011) removes entries past
  *   their fixed periods: "contact opened" 6 months, security events 2 years,
  *   the rest 1 year.
@@ -35,6 +37,9 @@ export type RetentionResult = {
   templates: number;
   groups: number;
   contactsReErased: number;
+  /** Files left by earlier erasures (storage was unreachable): removed now / still left. */
+  pendingFilesRemoved: number;
+  pendingFilesLeft: number;
   logContactViews: number;
   logOther: number;
   logSecurity: number;
@@ -55,6 +60,8 @@ export async function runRetention(now = new Date()): Promise<RetentionResult> {
     templates: 0,
     groups: 0,
     contactsReErased: 0,
+    pendingFilesRemoved: 0,
+    pendingFilesLeft: 0,
     logContactViews: 0,
     logOther: 0,
     logSecurity: 0,
@@ -87,11 +94,12 @@ export async function runRetention(now = new Date()): Promise<RetentionResult> {
     // Each contact on its own: one failing doesn't keep the rest.
     for (const { id } of deleted) {
       try {
-        const counts = await eraseContactData(id, { actorId: null, reason: "retention" });
+        // Only if it is still deleted since before the cutoff (a restore may have run meanwhile).
+        const counts = await eraseContactData(id, { actorId: null, reason: "retention" }, { deletedBefore: cutoff });
         if (!counts) continue;
         result.contactsErased += 1;
-        result.files += counts.files ?? 0;
-        if (counts.files === null) result.problems.push(`files of erased contact ${id}: ${counts.filesError ?? "not removed"}`);
+        result.files += counts.files;
+        if (counts.filesPending) result.problems.push(`${counts.filesPending} file(s) of erased contact ${id} queued for the next run`);
       } catch (err) {
         result.problems.push(`contact ${id}: ${err instanceof Error ? err.message : "could not be erased"}`);
       }
@@ -144,6 +152,13 @@ export async function runRetention(now = new Date()): Promise<RetentionResult> {
     const { erased, failed } = await reEraseAfterRestore(null);
     result.contactsReErased = erased;
     if (failed) result.problems.push(`${failed} contact(s) back after a restore could not be erased again`);
+  });
+
+  await step("files left by earlier erasures", async () => {
+    const { removed, left } = await retryPendingFiles();
+    result.pendingFilesRemoved = removed;
+    result.pendingFilesLeft = left;
+    if (left) result.problems.push(`${left} file(s) of erased contacts still could not be removed`);
   });
 
   await step("activity log", async () => {
