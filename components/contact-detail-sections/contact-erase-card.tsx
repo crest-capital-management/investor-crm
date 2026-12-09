@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Loader2, ShieldX } from "lucide-react";
 
 import { eraseContact } from "@/app/contacts/erase-actions";
@@ -31,7 +31,6 @@ export function ContactEraseCard({
   contactName: string;
   contactPhone: string;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
@@ -61,8 +60,9 @@ export function ContactEraseCard({
     if (result.counts.files === null) toast("Contact erased. Its stored files could not be removed; see the server log.", "error");
     else toast("Contact erased for good.");
     setOpen(false);
-    // Back to the list this contact was opened from.
-    router.push(pathname.startsWith("/investors") ? "/investors" : "/contacts");
+    // Back to the list this contact was opened from. A full load: the page being left shows a
+    // contact that no longer exists, and router.push didn't leave it after the action.
+    window.location.assign(pathname.startsWith("/investors") ? "/investors" : "/contacts");
   }
 
   return (
